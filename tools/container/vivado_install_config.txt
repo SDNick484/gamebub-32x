@@ -1,0 +1,16 @@
+#### Vivado ML Standard install configuration (free edition, covers xc7a100t) ####
+# Used by tools/container/run.sh install-vivado. Installs Vivado with Artix-7 device support only
+# (about 25-30 GB instead of 100+). Key names follow the 2024.x/2025.x installers; if xsetup rejects
+# this file, run 'tools/container/run.sh vivado-configgen', then copy its Edition/Product/Modules
+# lines here, keeping Destination=/opt/eda/Xilinx and only Artix-7 (plus DocNav off) enabled.
+Edition=Vivado ML Standard
+Product=Vivado
+Destination=/opt/eda/Xilinx
+Modules=Artix-7:1,Kintex-7:0,Spartan-7:0,Zynq-7000:0,Artix UltraScale+:0,Kintex UltraScale:0,Kintex UltraScale+:0,Zynq UltraScale+ MPSoC:0,Spartan UltraScale+:0,Vitis Model Composer(Xilinx Toolbox for MATLAB and Simulink. Includes the functionality of System Generator for DSP):0,DocNav:0,Install Devices for Kria SOMs and Starter Kits:0,Power Design Manager (PDM):0
+InstallOptions=
+CreateProgramGroupShortcuts=0
+ProgramGroupFolder=Xilinx Design Tools
+CreateShortcutsForAllUsers=0
+CreateDesktopShortcuts=0
+CreateFileAssociation=0
+EnableDiskUsageOptimization=1
