@@ -3,8 +3,9 @@
 ## compat/
 
 Vivado replacements for the Intel primitives in the patched S32X_MiSTer graph. Synthesis only
-(`synth/files.f`); the Questa benches compile the originals against Intel's altera_mf models, and
-the Verilator smoke run of `sim/vdp` uses `altera_compat.sv` in their place.
+(`synth/files.f`); the Questa benches compile the originals against Intel's altera_mf models. The
+Verilator build of `sim/vdp` uses `altera_compat.sv` in their place (it compiles; see `PORTING.md`
+for why that bench does not run under Verilator).
 
 | File | Replaces | Notes |
 |---|---|---|

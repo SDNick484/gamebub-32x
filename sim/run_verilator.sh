@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # Run a testbench with Verilator (--binary --timing) instead of Questa: a smoke test that needs
-# no license. fb_sram and vdp run (vdp with rtl/gamebub/compat standing in for altera_mf); the
-# sdram benches need Questa (Verilator does not model their registered tristate buses).
+# no license. Only fb_sram gives a usable result. vdp builds (rtl/gamebub/compat standing in for
+# altera_mf) but upstream VDP.sv's initialized variables inside always blocks are not kept as
+# static by Verilator 5.032, so its bus never acknowledges; the sdram benches do not build
+# (registered tristate buses). Those need Questa.
 # Questa (sim/run.sh) stays the reference: the two simulators order same-time events differently.
-# Usage: [VL_DEFS=+define+X=1] sim/run_verilator.sh <bench>    (in the container)
+# Usage: [VL_DEFS=+define+X=1] [VL_ARGS=+plusarg] sim/run_verilator.sh <bench>    (in the container)
 set -euo pipefail
 bench=${1:?usage: sim/run_verilator.sh <bench>}
 repo=$(cd "$(dirname "$0")/.." && pwd)
@@ -27,5 +29,5 @@ verilator --binary --timing -j "$(nproc)" -Wno-fatal -Wno-lint -Wno-style -Wno-M
     -Wno-BLKANDNBLK -Wno-UNOPTFLAT -Wno-INITIALDLY -Wno-COMBDLY \
     --top-module "tb_$bench" -o "tb_$bench" ${VL_DEFS:-} "${files[@]}" >build.log 2>&1 \
     || { grep -E '%Error' build.log | head -20; exit 1; }
-"obj_dir/tb_$bench" | tee sim.log
+stdbuf -oL "obj_dir/tb_$bench" ${VL_ARGS:-} | tee sim.log
 grep -q "PASS" sim.log
