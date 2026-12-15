@@ -1,14 +1,15 @@
 # Source manifest for the full-system simulation (sim/system/gen_files.py), paths relative to the
 # repo root. Same file set the Pocket build compiled through ap_core.qsf, minus its APF glue,
-# loaders and PLL. Kinds: QIP (expanded), VERILOG, SYSTEMVERILOG, VHDL.
+# loaders and PLL; s32x_save_ram.sv and the SRAM models serve the testbench.
+# Kinds: QIP (expanded), VERILOG, SYSTEMVERILOG, VHDL.
 # The simulation compiles the original Intel-primitive sources against Questa's altera_mf
 # libraries; the Vivado flow uses synth/files.f with the compatibility layer instead.
 SYSTEMVERILOG rtl/s32x/s32x_system.sv
 SYSTEMVERILOG rtl/s32x/fb_sram.sv
-SYSTEMVERILOG sim/common/memtest.sv
 SYSTEMVERILOG rtl/s32x/s32x_sdram_front.sv
 SYSTEMVERILOG rtl/s32x/s32x_save_ram.sv
-SYSTEMVERILOG rtl/s32x/s32x_msg_rom.sv
+SYSTEMVERILOG sim/common/xilinx_sim.sv
+SYSTEMVERILOG sim/common/gb_sram_model.sv
 QIP rtl/S32X_MiSTer/rtl/FX68K/fx68k.qip
 QIP rtl/S32X_MiSTer/rtl/GEN/GEN.qip
 QIP rtl/S32X_MiSTer/rtl/CART/cart.qip

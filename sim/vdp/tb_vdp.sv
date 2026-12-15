@@ -2,7 +2,8 @@
 //
 // Two copies of upstream S32X_VDP get identical inputs:
 //   ref: USE_ASYNC_FB=0 with single-cycle block-RAM framebuffers, exactly as MiSTer's S32X.sv
-//   dut: USE_ASYNC_FB=1 with fb_sram.sv and a 35 ns async SRAM model, as in s32x_system.sv
+//   dut: USE_ASYNC_FB=1 with fb_sram.sv and the Game Bub SRAM model (sim/common/gb_sram_model.sv:
+//        10 ns part, 5 ns clock-to-pin), as in s32x_system.sv
 // A bus-functional model plays the SH-2 side through the VDP's register/palette/framebuffer
 // ports (random word/byte/overwrite writes, reads, auto-fills, buffer swaps and mode changes)
 // while synthetic Genesis sync/EDCLK drive the display. Every clk_sys cycle all VDP outputs
@@ -121,11 +122,12 @@ always @(posedge clk_sys) begin
 end
 
 ///////////////////////////////////////////////////////////////////////////////
-// DUT framebuffers: fb_sram with the production timing and a 35 ns async SRAM
+// DUT framebuffers: fb_sram and the Game Bub SRAM model
 
-wire [16:0] SRAM_A;
-wire [15:0] SRAM_DQ;
-wire        SRAM_OE_N, SRAM_WE_N, SRAM_UB_N, SRAM_LB_N;
+wire [17:0] SRAM_A;
+wire [15:0] SRAM_DIN, SRAM_DOUT;
+wire  [1:0] SRAM_MASK_N;
+wire        SRAM_CE_N, SRAM_OE_N, SRAM_WE_N, SRAM_DIR;
 reg         ram_reset = 1;
 
 reg sys_tog = 0;   // fb_sram mid-edge reference: toggles every clk_sys cycle
@@ -135,28 +137,22 @@ fb_sram fb (
 	.clk_ram(clk_ram), .reset(ram_reset),
 	.FB0_A(d_FB0_A), .FB0_DO(d_FB0_DO), .FB0_WE(d_FB0_WE), .FB0_RD(d_FB0_RD), .FB0_DI(d_FB0_DI),
 	.FB1_A(d_FB1_A), .FB1_DO(d_FB1_DO), .FB1_WE(d_FB1_WE), .FB1_RD(d_FB1_RD), .FB1_DI(d_FB1_DI),
-	.FB_FS(d_FB_FS), .sys_tog(sys_tog), .cfg_rd(4'd4), .cfg_we(4'd2), .cfg_half(1'b0),
-	.sram_a(SRAM_A), .sram_dq(SRAM_DQ), .sram_oe_n(SRAM_OE_N), .sram_we_n(SRAM_WE_N),
-	.sram_ub_n(SRAM_UB_N), .sram_lb_n(SRAM_LB_N)
+	.FB_FS(d_FB_FS), .sys_tog(sys_tog),
+	.sram_ceN(SRAM_CE_N), .sram_weN(SRAM_WE_N), .sram_oeN(SRAM_OE_N), .sram_writeMaskN(SRAM_MASK_N),
+	.sram_address(SRAM_A), .sram_dataIn(SRAM_DIN), .sram_dataOut(SRAM_DOUT), .sram_dataDir(SRAM_DIR)
 );
 
-reg [15:0] sram [0:131071];
-reg [15:0] sram_rd;
-always @(SRAM_A or SRAM_OE_N) begin
-	sram_rd = 16'hxxxx;
-	#(35.0) sram_rd = sram[SRAM_A];
-end
-assign SRAM_DQ = (!SRAM_OE_N && SRAM_WE_N) ? sram_rd : 16'hZZZZ;
-always @(posedge SRAM_WE_N) begin
-	if (!SRAM_UB_N) sram[SRAM_A][15:8] = SRAM_DQ[15:8];
-	if (!SRAM_LB_N) sram[SRAM_A][7:0]  = SRAM_DQ[7:0];
-end
+gb_sram_model sram_m (
+	.address(SRAM_A), .ceN(SRAM_CE_N), .weN(SRAM_WE_N), .oeN(SRAM_OE_N), .writeMaskN(SRAM_MASK_N),
+	.dataOut(SRAM_DOUT), .dataDir(SRAM_DIR), .dataIn(SRAM_DIN)
+);
+`define SRAM sram_m.mem
 
 initial begin
 	for (int i = 0; i < 65536; i++) begin
 		rmem0[i] = $urandom; rmem1[i] = $urandom;
-		sram[{1'b0, 16'(i)}] = rmem0[i];
-		sram[{1'b1, 16'(i)}] = rmem1[i];
+		`SRAM[{2'b00, 16'(i)}] = rmem0[i];
+		`SRAM[{2'b01, 16'(i)}] = rmem1[i];
 	end
 end
 
@@ -197,11 +193,11 @@ always @(posedge clk_sys) begin
 		automatic bit [15:0] rv = w.ch ? rmem1[w.a] : rmem0[w.a];
 		automatic bit newer = 0;
 		foreach (wr_q[i]) if (wr_q[i].ch == w.ch && wr_q[i].a == w.a) newer = 1;   // still in flight
-		if (!newer && sram[{w.ch, w.a}] !== rv) begin
+		if (!newer && `SRAM[{1'b0, w.ch, w.a}] !== rv) begin
 			wr_errors++;
 			if (wr_errors <= 10)
 				$display("%t WRITE LOST FB%0d[%04h]: ref %04h sram %04h (written %0d cycles ago)",
-				         $realtime, w.ch, w.a, rv, sram[{w.ch, w.a}], cyc - w.t);
+				         $realtime, w.ch, w.a, rv, `SRAM[{1'b0, w.ch, w.a}], cyc - w.t);
 		end
 	end
 end
@@ -210,8 +206,8 @@ end
 real trace_t0 = -1;
 initial void'($value$plusargs("trace_t0=%f", trace_t0));
 always @(posedge clk_ram) if (trace_t0 >= 0 && $realtime >= trace_t0 - 1200.0 && $realtime < trace_t0 + 40.0)
-	$display("%t st=%0d cnt=%0d op=%0d a=%05h oe=%b we=%b dq=%04h | fs=%b dot=%b dispA=%04h dq_ref=%04h di0=%04h di1=%04h | we0=%b we1=%b rd0=%b rd1=%b a0=%04h a1=%04h pend w%b%b r%b%b",
-	         $realtime, fb.state, fb.cnt, fb.op_ch, SRAM_A, SRAM_OE_N, SRAM_WE_N, SRAM_DQ, d_FB_FS, d_DOT_CE,
+	$display("%t ph=%b we=%b op=%0d a=%05h oe=%b we_n=%b din=%04h | fs=%b dot=%b dispA=%04h dq_ref=%04h di0=%04h di1=%04h | we0=%b we1=%b rd0=%b rd1=%b a0=%04h a1=%04h pend w%b%b r%b%b",
+	         $realtime, fb.ph, fb.cur_we, fb.op_ch, SRAM_A, SRAM_OE_N, SRAM_WE_N, SRAM_DIN, d_FB_FS, d_DOT_CE,
 	         d_vdp.FB_DISP_A, r_vdp.FB_DISP_Q, d_FB0_DI, d_FB1_DI, d_FB0_WE, d_FB1_WE, d_FB0_RD, d_FB1_RD,
 	         d_FB0_A, d_FB1_A, fb.wr_pend[0], fb.wr_pend[1], fb.rd_pend[0], fb.rd_pend[1]);
 
@@ -238,10 +234,9 @@ task automatic bus(input int cs, input bit [17:1] a, input bit [15:0] d, input b
 	A = a; DI = d;
 	REG_CS_N = cs != CS_REG; PAL_CS_N = cs != CS_PAL; DRAM_CS_N = cs != CS_DRAM;
 	RD_N = !rd; UWR_N = !we[1]; LWR_N = !we[0];
-	do begin
-		@(posedge clk_sys); #1;
-		if (++t > 20000) begin $display("%t ERROR: bus timeout", $realtime); errors++; break; end
-	end while (r_ACK_N);
+	@(posedge clk_sys); #1;
+	while (r_ACK_N && t < 20000) begin t++; @(posedge clk_sys); #1; end
+	if (r_ACK_N) begin $display("%t ERROR: bus timeout", $realtime); errors++; end
 	q = r_DO;
 	RD_N = 1; UWR_N = 1; LWR_N = 1;
 	REG_CS_N = 1; PAL_CS_N = 1; DRAM_CS_N = 1;
@@ -328,8 +323,10 @@ initial begin
 		         $realtime, frame, mode, frame_pix_err, n_wr, n_bwr, n_rd, n_fill);
 	end
 
-	if (errors == 0 && pix_errors == 0 && wr_errors == 0) $display("PASS");
-	else $display("FAIL: %0d bus mismatches, %0d pixel mismatches, %0d lost writes", errors, pix_errors, wr_errors);
+	if (sram_m.errors) $display("SRAM timing/protocol errors: %0d", sram_m.errors);
+	if (errors == 0 && pix_errors == 0 && wr_errors == 0 && sram_m.errors == 0) $display("PASS");
+	else $display("FAIL: %0d bus mismatches, %0d pixel mismatches, %0d lost writes, %0d SRAM errors",
+	              errors, pix_errors, wr_errors, sram_m.errors);
 	$finish;
 end
 

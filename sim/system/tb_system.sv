@@ -34,9 +34,14 @@ wire [15:0] SDRAM_DQ;
 wire [12:0] SDRAM_A;
 wire        SDRAM_DQML, SDRAM_DQMH, SDRAM_nWE, SDRAM_nRAS, SDRAM_nCAS, SDRAM_CLK, SDRAM_CKE;
 wire [1:0]  SDRAM_BA;
-wire [16:0] SRAM_A;
-wire [15:0] SRAM_DQ;
-wire        SRAM_OE_N, SRAM_WE_N, SRAM_UB_N, SRAM_LB_N;
+wire [17:0] sram_address;
+wire [15:0] sram_dataIn, sram_dataOut;
+wire  [1:0] sram_writeMaskN;
+wire        sram_ceN, sram_weN, sram_oeN, sram_dataDir;
+wire [14:0] cart_sram_a;
+wire  [7:0] cart_sram_d, cart_sram_q, cart_eeprom_d, cart_eeprom_q;
+wire        cart_sram_rd, cart_sram_wr, cart_sram_busy, cart_eeprom_sel, cart_eeprom_we;
+wire  [9:0] cart_eeprom_a;
 
 bit pad6;                              // +pad6: 6-button pad on port 1
 initial pad6 = $test$plusargs("pad6");
@@ -47,7 +52,10 @@ s32x_system dut (
 	.clk_sys(clk_sys), .clk_ram(clk_ram), .pll_locked(pll_locked), .reset(reset),
 	.rom_loading(rom_loading), .rom_wr(rom_wr), .rom_wr_addr(rom_wr_addr), .rom_wr_data(rom_wr_data),
 	.bios_wr(bios_wr), .bios_wr_addr(bios_wr_addr), .bios_wr_data(bios_wr_data),
-	.save_clk(clk_sys), .save_a(14'd0), .save_d(16'd0), .save_we(1'b0), .save_q(),
+	.cart_sram_a(cart_sram_a), .cart_sram_d(cart_sram_d), .cart_sram_rd(cart_sram_rd),
+	.cart_sram_wr(cart_sram_wr), .cart_sram_q(cart_sram_q), .cart_sram_busy(cart_sram_busy),
+	.cart_eeprom_sel(cart_eeprom_sel), .cart_eeprom_a(cart_eeprom_a), .cart_eeprom_d(cart_eeprom_d),
+	.cart_eeprom_we(cart_eeprom_we), .cart_eeprom_q(cart_eeprom_q),
 	.joy_1(joy1), .joy_2(12'd0), .j3but(!pad6),
 	.region_sel(2'd0), .lpf_mode(2'd0), .fm_ym3438(1'b0), .hifi_pcm(1'b0), .sprite_high(1'b0),
 	.r(r), .g(g), .b(b), .ce_pix(ce_pix), .hblank(hblank), .vblank(vblank), .hs_n(hs_n), .vs_n(vs_n),
@@ -56,9 +64,10 @@ s32x_system dut (
 	.SDRAM_DQ(SDRAM_DQ), .SDRAM_A(SDRAM_A), .SDRAM_DQML(SDRAM_DQML), .SDRAM_DQMH(SDRAM_DQMH),
 	.SDRAM_BA(SDRAM_BA), .SDRAM_nWE(SDRAM_nWE), .SDRAM_nRAS(SDRAM_nRAS), .SDRAM_nCAS(SDRAM_nCAS),
 	.SDRAM_CLK(SDRAM_CLK), .SDRAM_CKE(SDRAM_CKE),
-	.SRAM_A(SRAM_A), .SRAM_DQ(SRAM_DQ), .SRAM_OE_N(SRAM_OE_N), .SRAM_WE_N(SRAM_WE_N),
-	.SRAM_UB_N(SRAM_UB_N), .SRAM_LB_N(SRAM_LB_N),
-	.memtest_status()
+	.sram_ceN(sram_ceN), .sram_weN(sram_weN), .sram_oeN(sram_oeN), .sram_writeMaskN(sram_writeMaskN),
+	.sram_address(sram_address), .sram_dataIn(sram_dataIn), .sram_dataOut(sram_dataOut),
+	.sram_dataDir(sram_dataDir),
+	.s32x_aden()
 );
 
 sdram_model chip (
@@ -66,18 +75,22 @@ sdram_model chip (
 	.dqm({SDRAM_DQMH, SDRAM_DQML}), .ras_n(SDRAM_nRAS), .cas_n(SDRAM_nCAS), .we_n(SDRAM_nWE)
 );
 
-// Async SRAM, 35 ns access (the hardware sweep: > 28 ns needed, 32.6 ns works)
-reg [15:0] sram [0:131071];
-reg [15:0] sram_rd;
-always @* begin
-	sram_rd = 16'hxxxx;
-	#(35.0) sram_rd = sram[SRAM_A];
-end
-assign SRAM_DQ = (!SRAM_OE_N && SRAM_WE_N) ? sram_rd : 16'hZZZZ;
-always @(posedge SRAM_WE_N) begin
-	if (!SRAM_UB_N) sram[SRAM_A][15:8] = SRAM_DQ[15:8];
-	if (!SRAM_LB_N) sram[SRAM_A][7:0]  = SRAM_DQ[7:0];
-end
+// Game Bub framebuffer SRAM (10 ns part, board delays, timing checks inside)
+gb_sram_model sram (
+	.address(sram_address), .ceN(sram_ceN), .weN(sram_weN), .oeN(sram_oeN), .writeMaskN(sram_writeMaskN),
+	.dataOut(sram_dataOut), .dataDir(sram_dataDir), .dataIn(sram_dataIn)
+);
+
+// Cart save memory: the Pocket's block RAM (s32x_save_ram.sv) stands in for the M2 SRAM-backed
+// one, with the same busy handshake. Its bridge port is unused here.
+s32x_save_ram save_ram (
+	.clk(clk_sys),
+	.sram_a(cart_sram_a), .sram_d(cart_sram_d), .sram_rd(cart_sram_rd), .sram_wr(cart_sram_wr),
+	.sram_q(cart_sram_q), .sram_busy(cart_sram_busy),
+	.eeprom_sel(cart_eeprom_sel), .eeprom_a(cart_eeprom_a), .eeprom_d(cart_eeprom_d),
+	.eeprom_we(cart_eeprom_we), .eeprom_q(cart_eeprom_q),
+	.b_clk(clk_sys), .b_a(14'd0), .b_d(16'd0), .b_we(1'b0), .b_q()
+);
 
 ///////////////////////////////////////////////////////////////////////////////
 // ROM preload

@@ -6,7 +6,9 @@
 //                   dot enable (8 MCLK in H40, 10 in H32)
 //   draw buffer:    FIFO writes hold A/D/WE for 6 MCLK with a 1-cycle gap; SH-2 reads raise RD and
 //                   sample 6 MCLK later; auto-fill holds WE while the address steps every 7 MCLK
-// The SRAM model has a 10 ns access time and checks write timing and bus contention.
+// The SRAM model (sim/common/gb_sram_model.sv) is the Game Bub SRAM with board/I/O delays: 10 ns
+// access, 5 ns clock-to-pin, 1.5 ns input setup; it checks write timing, turnaround and contention.
+// Latency is measured from the VDP's request (clk_sys edge) to the clk_ram edge that updates FB*_DI.
 
 `timescale 1ns/1ps
 
@@ -19,12 +21,12 @@ localparam int  CYCLES = 2000000; // clk_sys cycles to simulate
 `define MARGIN 0
 `endif
 localparam int  MARGIN = `MARGIN;
-// Controller access timing under test (clk_ram cycles); defaults = production setting.
-`ifndef CFG_RD
-`define CFG_RD 4
+// SRAM access time and clock-to-pin delay under test (ns), e.g. VLOG_DEFS="+define+T_AA=12.0"
+`ifndef T_AA
+`define T_AA 10.0
 `endif
-`ifndef CFG_WE
-`define CFG_WE 2
+`ifndef T_OUT
+`define T_OUT 5.0
 `endif
 
 reg clk_sys = 0, clk_ram = 0;
@@ -41,9 +43,10 @@ reg         FB_RD[2];
 wire [15:0] FB0_DI, FB1_DI;
 reg         fs_q = 0;   // FS as the VDP drives it (registered); 1: FB0 is the draw buffer
 
-wire [16:0] sram_a;
-wire [15:0] sram_dq;
-wire        sram_oe_n, sram_we_n, sram_ub_n, sram_lb_n;
+wire [17:0] sram_a;
+wire [15:0] sram_din, sram_dout;
+wire  [1:0] sram_mask_n;
+wire        sram_ce_n, sram_oe_n, sram_we_n, sram_dir;
 
 reg sys_tog = 0;   // fb_sram mid-edge reference: toggles every clk_sys cycle
 always @(posedge clk_sys) sys_tog <= ~sys_tog;
@@ -52,60 +55,41 @@ fb_sram dut (
 	.clk_ram(clk_ram), .reset(reset),
 	.FB0_A(FB_A[0]), .FB0_DO(FB_DO[0]), .FB0_WE(FB_WE[0]), .FB0_RD(FB_RD[0]), .FB0_DI(FB0_DI),
 	.FB1_A(FB_A[1]), .FB1_DO(FB_DO[1]), .FB1_WE(FB_WE[1]), .FB1_RD(FB_RD[1]), .FB1_DI(FB1_DI),
-	.FB_FS(fs_q), .sys_tog(sys_tog), .cfg_rd(4'(`CFG_RD)), .cfg_we(4'(`CFG_WE)), .cfg_half(1'b0),
-	.sram_a(sram_a), .sram_dq(sram_dq), .sram_oe_n(sram_oe_n), .sram_we_n(sram_we_n),
-	.sram_ub_n(sram_ub_n), .sram_lb_n(sram_lb_n)
+	.FB_FS(fs_q), .sys_tog(sys_tog),
+	.sram_ceN(sram_ce_n), .sram_weN(sram_we_n), .sram_oeN(sram_oe_n), .sram_writeMaskN(sram_mask_n),
+	.sram_address(sram_a), .sram_dataIn(sram_din), .sram_dataOut(sram_dout), .sram_dataDir(sram_dir)
 );
 
-wire [15:0] FB_DI[2] = '{FB0_DI, FB1_DI};
+wire [15:0] FB_DI[2];
+assign FB_DI[0] = FB0_DI;
+assign FB_DI[1] = FB1_DI;
 
 ///////////////////////////////////////////////////////////////////////////////
-// Async SRAM model: 128K x 16, tAA = 10 ns, writes latched on WE rising edge.
+// Game Bub SRAM model (timing checks inside, counted below)
 
-localparam real T_AA = 10.0;
-reg  [15:0] mem [0:131071];
-reg  [15:0] rd_data;
-wire        sram_drive = !sram_oe_n && sram_we_n;
-assign #(T_AA) sram_dq = sram_drive ? rd_data : 16'hZZZZ;
-always @* rd_data = mem[sram_a];
+gb_sram_model #(.T_AA(`T_AA), .T_OUT(`T_OUT)) sram (
+	.address(sram_a), .ceN(sram_ce_n), .weN(sram_we_n), .oeN(sram_oe_n), .writeMaskN(sram_mask_n),
+	.dataOut(sram_dout), .dataDir(sram_dir), .dataIn(sram_din)
+);
 
 int errors = 0;
-realtime we_fall = -1, a_change = 0, d_change = 0;
-always @(sram_a) a_change = $realtime;
-always @(dut.dq_out or dut.dq_oe) d_change = $realtime;
 
-always @(negedge sram_we_n) we_fall = $realtime;
-always @(posedge sram_we_n) if (we_fall >= 0) begin
-	if ($realtime - we_fall < 15.0) begin
-		$display("%t ERROR: WE pulse %0.1f ns < 15 ns", $realtime, $realtime - we_fall); errors++;
-	end
-	if (a_change > we_fall - 5.0) begin
-		$display("%t ERROR: address changed %0.1f ns before/while WE low", $realtime, we_fall - a_change); errors++;
-	end
-	if ($realtime - d_change < 8.0 || dut.dq_oe != 16'hFFFF) begin
-		$display("%t ERROR: write data setup %0.1f ns or not driven", $realtime, $realtime - d_change); errors++;
-	end
-	if (!sram_ub_n) mem[sram_a][15:8] = sram_dq[15:8];
-	if (!sram_lb_n) mem[sram_a][7:0]  = sram_dq[7:0];
-end
-// Address hold after WE rises: must not change within 5 ns
-realtime we_rise = -1;
-always @(posedge sram_we_n) we_rise = $realtime;
-always @(sram_a) if (we_rise >= 0 && $realtime - we_rise < 5.0) begin
-	$display("%t ERROR: address hold %0.1f ns after WE rise", $realtime, $realtime - we_rise); errors++;
-end
-always @(posedge clk_ram) if (|dut.dq_oe && sram_drive) begin
-	$display("%t ERROR: bus contention (FPGA and SRAM both driving)", $realtime); errors++;
-end
+// Writes the controller has taken but the SRAM has not latched yet (WE rises at the model's pins):
+// at the end of the VDP's hold window such a write counts as on time.
+typedef struct { bit [17:0] a; bit [15:0] d; bit [1:0] we; } wr_t;
+wr_t wr_inflight[$];
+always @(posedge clk_ram) if (!reset && dut.take_wr)
+	wr_inflight.push_back('{{1'b0, dut.wr_ch, dut.ch_a[dut.wr_ch]}, dut.ch_d[dut.wr_ch], dut.ch_we[dut.wr_ch]});
+always @(posedge sram.we) if (wr_inflight.size()) void'(wr_inflight.pop_front());
 
 // Runtime trace window (keeps the compiled design, and so the random sequence, unchanged):
 //   VSIM_ARGS="+trace_t0=<ns>" prints controller activity from t0-400 ns to t0+40 ns.
 real trace_t0 = -1;
 initial void'($value$plusargs("trace_t0=%f", trace_t0));
 always @(posedge clk_ram) if (trace_t0 >= 0 && $realtime >= trace_t0 - 400.0 && $realtime < trace_t0 + 40.0)
-	$display("%t st=%0d a=%05h oe=%b we=%b dq=%04h drawch=%b rd=%b%b we=%b/%b a0=%04h a1=%04h di0=%04h di1=%04h dstate=%0d",
-	         $realtime, dut.state, sram_a, sram_oe_n, sram_we_n, sram_dq, dut.draw_ch, FB_RD[0], FB_RD[1],
-	         FB_WE[0], FB_WE[1], FB_A[0], FB_A[1], FB0_DI, FB1_DI, dstate);
+	$display("%t ph=%b we=%b disp=%b a=%05h oe=%b we_n=%b dir=%b din=%04h dout=%04h drawch=%b rd=%b%b we=%b/%b a0=%04h a1=%04h di0=%04h di1=%04h dstate=%0d",
+	         $realtime, dut.ph, dut.cur_we, dut.cur_disp, sram_a, sram_oe_n, sram_we_n, sram_dir, sram_din, sram_dout,
+	         dut.draw_ch, FB_RD[0], FB_RD[1], FB_WE[0], FB_WE[1], FB_A[0], FB_A[1], FB0_DI, FB1_DI, dstate);
 
 ///////////////////////////////////////////////////////////////////////////////
 // Shadow memory and traffic
@@ -130,18 +114,19 @@ reg [15:0] rd_addr;
 
 initial begin
 	for (int i = 0; i < 131072; i++) begin
-		mem[i] = $urandom;
-		shadow[i] = mem[i];
+		sram.mem[i] = $urandom;
+		shadow[i] = sram.mem[i];
 	end
 end
 
 
-// Latency measurement: request to data capture, in MCLK cycles (18.624 ns).
+// Latency measurement: request to FB*_DI update, in MCLK cycles (18.624 ns). The read in tag
+// stage 3 updates FB*_DI on this edge.
 realtime t_rd_req = -1, t_disp_req = -1;
 real     max_rd_lat = 0, max_disp_lat = 0;
 string   max_rd_ctx;
-always @(posedge clk_ram) if (dut.state == 3'd1 && dut.cnt == 0) begin   // ST_RD, capture this edge
-	if (dstate == D_READ && t_rd_req >= 0 && dut.op_ch == draw_ch[0] && dut.sram_a[15:0] == rd_addr) begin
+always @(posedge clk_ram) if (dut.tg_v[3]) begin
+	if (dstate == D_READ && t_rd_req >= 0 && dut.tg_ch[3] == draw_ch[0] && dut.tg_a[3] == rd_addr) begin
 		automatic real lat = ($realtime - t_rd_req) / T_SYS;
 		if (lat > max_rd_lat) begin
 			max_rd_lat = lat;
@@ -149,7 +134,7 @@ always @(posedge clk_ram) if (dut.state == 3'd1 && dut.cnt == 0) begin   // ST_R
 		end
 		t_rd_req = -1;
 	end
-	if (t_disp_req >= 0 && dut.op_ch == disp_ch[0] && dut.sram_a[15:0] == disp_a_prev) begin
+	if (t_disp_req >= 0 && dut.tg_ch[3] == disp_ch[0] && dut.tg_a[3] == disp_a_prev) begin
 		automatic real lat = ($realtime - t_disp_req) / T_SYS;
 		if (lat > max_disp_lat) max_disp_lat = lat;
 		t_disp_req = -1;
@@ -160,12 +145,14 @@ end
 // controller is in the middle of it (address, data and byte enables are latched at its start,
 // so the VDP may move on).
 task automatic check_write(input string what, input int ch, input bit [15:0] a);
-	bit [16:0] sa = {ch[0], a};
-	bit in_flight = (dut.state == 3'd3 || dut.state == 3'd4) && dut.sram_a == sa &&
-	                {sram_ub_n ? mem[sa][15:8] : dut.dq_out[15:8], sram_lb_n ? mem[sa][7:0] : dut.dq_out[7:0]} === shadow[sa];
-	if (mem[sa] !== shadow[sa] && !in_flight) begin
-		$display("%t ERROR: %s FB%0d[%04h] not written by deadline: sram %04h expected %04h (st=%0d draw_ch=%b wr_pend=%b)",
-		         $realtime, what, ch, a, mem[sa], shadow[sa], dut.state, dut.draw_ch, dut.wr_pend[ch]);
+	bit [17:0] sa = {1'b0, ch[0], a};
+	bit in_flight = 0;
+	foreach (wr_inflight[i]) if (wr_inflight[i].a == sa &&
+	        {wr_inflight[i].we[1] ? wr_inflight[i].d[15:8] : sram.mem[sa][15:8],
+	         wr_inflight[i].we[0] ? wr_inflight[i].d[7:0]  : sram.mem[sa][7:0]} === shadow[sa]) in_flight = 1;
+	if (sram.mem[sa] !== shadow[sa] && !in_flight) begin
+		$display("%t ERROR: %s FB%0d[%04h] not written by deadline: sram %04h expected %04h (ph=%b draw_ch=%b wr_pend=%b)",
+		         $realtime, what, ch, a, sram.mem[sa], shadow[sa], dut.ph, dut.draw_ch, dut.wr_pend[ch]);
 		errors++;
 	end
 endtask
@@ -293,7 +280,7 @@ initial begin
 			end
 		endcase
 
-		if (errors > 20) break;
+		if (errors + sram.errors > 20) break;
 	end
 
 	$display("worst latency (MCLK, request to capture): SH-2 read %0.2f (deadline 6, %s), display %0.2f (deadline 8)",
@@ -301,10 +288,12 @@ initial begin
 	$display("display reads %0d, SH-2 reads %0d, FIFO writes %0d, fill writes %0d, swaps %0d",
 	         n_disp, n_shrd, n_fifo, n_fill, n_swaps);
 	// Final check: every shadow word must match the SRAM.
-	for (int i = 0; i < 131072; i++) if (mem[i] !== shadow[i]) begin
-		if (errors < 30) $display("ERROR: final mem[%05h] = %04h, shadow %04h", i, mem[i], shadow[i]);
+	for (int i = 0; i < 131072; i++) if (sram.mem[i] !== shadow[i]) begin
+		if (errors < 30) $display("ERROR: final mem[%05h] = %04h, shadow %04h", i, sram.mem[i], shadow[i]);
 		errors++;
 	end
+	if (sram.errors) $display("SRAM timing/protocol errors: %0d", sram.errors);
+	errors += sram.errors;
 	if (errors == 0) $display("PASS");
 	else $display("FAIL: %0d errors", errors);
 	$finish;

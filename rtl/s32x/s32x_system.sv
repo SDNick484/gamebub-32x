@@ -1,12 +1,13 @@
 //
 // Console system: S32X_MiSTer's Genesis (gen) + 32X (S32X) + cartridge mapper (CART), with the
-// cart ROM and 32X SDRAM in SDRAM (sdram.sv), the cart save RAM in block RAM (s32x_save_ram.sv)
-// and the 32X framebuffers in the async SRAM (fb_sram.sv). Wiring follows upstream S32X.sv with
-// s32x_rom = 1: like a real 32X, every cart (32X or plain Genesis) goes through the 32X, which
-// passes Genesis carts through.
+// cart ROM and 32X SDRAM in SDRAM (sdram.sv) and the 32X framebuffers in the async SRAM
+// (fb_sram.sv). Wiring follows upstream S32X.sv with s32x_rom = 1: like a real 32X, every cart
+// (32X or plain Genesis) goes through the 32X, which passes Genesis carts through.
 //
-// MEMTEST builds (tools/build.sh --memtest) leave the 32X out (GENESIS_ONLY) and let memtest.sv
-// drive the framebuffer SRAM and the 32X SDRAM port instead.
+// Game Bub port (from the Pocket's version): the SRAM pins are the framework's SramV0 signals, and
+// the cart save memory is not in block RAM here. Its two buses (cart SRAM with a busy handshake,
+// serial-EEPROM storage with a one-clock read) are ports, for the shell to place in SRAM words
+// 0x20000-0x3FFFF or SDRAM (PORTING.md). GENESIS_ONLY leaves the 32X out (Genesis bring-up).
 //
 // Clock domains: everything here runs on clk_sys (MCLK) except the SDRAM controller, which runs
 // on clk_ram (2x MCLK, same PLL) and samples its request inputs from the clk_sys domain, exactly
@@ -16,10 +17,6 @@
 // Sorgelig's FPGAGen port (Copyright (c) 2017-2019 Sorgelig, Genesis code Copyright (c) 2010-2013
 // Gregory Estrade). That file is GPL-2.0-or-later; this one is GPL-3.0.
 //
-
-`ifdef MEMTEST
-`define GENESIS_ONLY
-`endif
 
 module s32x_system
 (
@@ -40,12 +37,21 @@ module s32x_system
 	input  [12:1] bios_wr_addr,
 	input  [15:0] bios_wr_data,
 
-	// Save memory (cart SRAM / EEPROM), APF bridge side on its own clock; see s32x_save_ram.sv
-	input         save_clk,
-	input  [13:0] save_a,         // 32-bit word address in the 64 KB save file
-	input  [15:0] save_d,         // {byte at 4k+3, byte at 4k+1}
-	input         save_we,
-	output [15:0] save_q,
+	// Cart save memory (clk_sys). Cart SRAM: upstream cart.sv's port, a 68K word address with one
+	// byte per word; the 32X interface waits for busy to rise and then fall on every access (see
+	// s32x_save_ram.sv for the handshake and the MiSTer save-file layout).
+	output [14:0] cart_sram_a,
+	output  [7:0] cart_sram_d,
+	output        cart_sram_rd,
+	output        cart_sram_wr,
+	input   [7:0] cart_sram_q,
+	input         cart_sram_busy,
+	// Cart serial-EEPROM storage (patch 0010): 1 KB, read data one clk_sys after the address.
+	output        cart_eeprom_sel, // the cart has an EEPROM mapper; static while running
+	output  [9:0] cart_eeprom_a,
+	output  [7:0] cart_eeprom_d,
+	output        cart_eeprom_we,
+	input   [7:0] cart_eeprom_q,
 
 	// Controls (clk_sys domain). MiSTer format, active high:
 	// [0] right [1] left [2] down [3] up [4] A [5] B [6] C [7] start [8] mode [9] X [10] Y [11] Z
@@ -90,19 +96,17 @@ module s32x_system
 	output        SDRAM_CLK,
 	output        SDRAM_CKE,
 
-	// Async SRAM (32X framebuffers)
-	output [16:0] SRAM_A,
-	inout  [15:0] SRAM_DQ,
-	output        SRAM_OE_N,
-	output        SRAM_WE_N,
-	output        SRAM_UB_N,
-	output        SRAM_LB_N,
+	// Async SRAM (32X framebuffers), framework SramV0 signals
+	output        sram_ceN,
+	output        sram_weN,
+	output        sram_oeN,
+	output  [1:0] sram_writeMaskN,
+	output [17:0] sram_address,
+	input  [15:0] sram_dataIn,
+	output [15:0] sram_dataOut,
+	output        sram_dataDir,
 
-	// Memory self-test status (MEMTEST builds; zero otherwise):
-	// {sdram_fail, sdram_passes[15:0], sweep_fail[7:0], sweep_done[7:0], sweep_cur[2:0]}
-	output        s32x_aden,      // the game has switched the 32X adapter on (32X mode)
-
-	output [35:0] memtest_status
+	output        s32x_aden       // the game has switched the 32X adapter on (32X mode)
 );
 
 ///////////////////////////////////////////////////
@@ -374,12 +378,24 @@ assign GEN_MEM_BUSY = !GEN_RAS2_N                  ? 1'b0 :
                                                      sdr_busy[1];
 
 // Genesis 9-bit color to 24-bit (same LUT as upstream S32X.sv)
-wire [7:0] color_lut[16] = '{
-	8'd0,   8'd27,  8'd49,  8'd71,
-	8'd87,  8'd103, 8'd119, 8'd130,
-	8'd146, 8'd157, 8'd174, 8'd190,
-	8'd206, 8'd228, 8'd255, 8'd255
-};
+// (per-element assigns: Vivado-safe form of the upstream '{...} net initializer)
+wire [7:0] color_lut[16];
+assign color_lut[ 0] = 8'd0;
+assign color_lut[ 1] = 8'd27;
+assign color_lut[ 2] = 8'd49;
+assign color_lut[ 3] = 8'd71;
+assign color_lut[ 4] = 8'd87;
+assign color_lut[ 5] = 8'd103;
+assign color_lut[ 6] = 8'd119;
+assign color_lut[ 7] = 8'd130;
+assign color_lut[ 8] = 8'd146;
+assign color_lut[ 9] = 8'd157;
+assign color_lut[10] = 8'd174;
+assign color_lut[11] = 8'd190;
+assign color_lut[12] = 8'd206;
+assign color_lut[13] = 8'd228;
+assign color_lut[14] = 8'd255;
+assign color_lut[15] = 8'd255;
 // Lock the resolution for the whole frame (as upstream S32X.sv)
 reg  [1:0] res;
 always @(posedge clk_sys) begin
@@ -415,13 +431,11 @@ assign ce_pix = res[0] ? S32X_DOT_CE : GEN_DOT_CE;
 
 
 ///////////////////////////////////////////////////
-// Framebuffer SRAM and 32X SDRAM port signals (driven by the 32X, or by memtest)
+// Framebuffer SRAM and 32X SDRAM port signals (driven by the 32X)
 
 wire [15:0] FB0_A, FB0_DO, FB0_DI, FB1_A, FB1_DO, FB1_DI;
 wire  [1:0] FB0_WE, FB1_WE;
 wire        FB0_RD, FB1_RD, FB_FS;
-wire  [3:0] fb_cfg_rd, fb_cfg_we;
-wire        fb_cfg_half;
 
 wire [24:1] s32x_sdr_addr;
 wire        s32x_sdr_rd;
@@ -442,7 +456,8 @@ assign {C_VA, C_VDI, C_LWR_N, C_UWR_N, C_CE0_N, C_CAS0_N, C_CAS2_N, C_ASEL_N} =
        {GEN_VA, GEN_VDO, GEN_LWR_N, GEN_UWR_N, GEN_CE0_N, GEN_CAS0_N, GEN_CAS2_N, GEN_ASEL_N};
 assign {S32X_SL, S32X_SR} = '0;
 assign {S32X_R, S32X_G, S32X_B, S32X_YSO_N, S32X_HBLANK, S32X_DOT_CE} = '0;
-assign s32x_sdr_line = 1'b0;                 // memtest uses single-word accesses on port 0
+assign {FB0_A, FB0_DO, FB0_WE, FB0_RD, FB1_A, FB1_DO, FB1_WE, FB1_RD, FB_FS} = '0;
+assign {s32x_sdr_addr, s32x_sdr_rd, s32x_sdr_wr, s32x_sdr_din, s32x_sdr_line} = '0;
 assign s32x_aden = 1'b0;
 `else
 ///////////////////////////////////////////////////
@@ -687,30 +702,18 @@ CART cart
 	.EEPROM_Q(CART_EEPROM_Q)
 );
 
-// Cart SRAM and EEPROM storage in block RAM, loaded and saved through the APF save slot
-s32x_save_ram save_ram
-(
-	.clk(clk_sys),
-
-	.sram_a(CART_SRAM_A),
-	.sram_d(CART_SRAM_DO),
-	.sram_rd(CART_SRAM_RD),
-	.sram_wr(CART_SRAM_WR),
-	.sram_q(CART_SRAM_DI),
-	.sram_busy(CART_SRAM_BUSY),
-
-	.eeprom_sel(|eeprom_map[2:0]),
-	.eeprom_a(CART_EEPROM_A),
-	.eeprom_d(CART_EEPROM_D),
-	.eeprom_we(CART_EEPROM_WE),
-	.eeprom_q(CART_EEPROM_Q),
-
-	.b_clk(save_clk),
-	.b_a(save_a),
-	.b_d(save_d),
-	.b_we(save_we),
-	.b_q(save_q)
-);
+// Cart SRAM and EEPROM storage: outside, on the ports
+assign cart_sram_a     = CART_SRAM_A;
+assign cart_sram_d     = CART_SRAM_DO;
+assign cart_sram_rd    = CART_SRAM_RD;
+assign cart_sram_wr    = CART_SRAM_WR;
+assign CART_SRAM_DI    = cart_sram_q;
+assign CART_SRAM_BUSY  = cart_sram_busy;
+assign cart_eeprom_sel = |eeprom_map[2:0];
+assign cart_eeprom_a   = CART_EEPROM_A;
+assign cart_eeprom_d   = CART_EEPROM_D;
+assign cart_eeprom_we  = CART_EEPROM_WE;
+assign CART_EEPROM_Q   = cart_eeprom_q;
 
 // clk_ram (2x clk_sys, same PLL) samples clk_sys-domain requests only on the edge in mid clk_sys
 // cycle; the other edge coincides with the launching clk_sys edge and would re-sample the same
@@ -742,32 +745,10 @@ fb_sram fb_sram
 	.FB0_A(FB0_A), .FB0_DO(FB0_DO), .FB0_WE(FB0_WE), .FB0_RD(FB0_RD), .FB0_DI(FB0_DI),
 	.FB1_A(FB1_A), .FB1_DO(FB1_DO), .FB1_WE(FB1_WE), .FB1_RD(FB1_RD), .FB1_DI(FB1_DI),
 	.FB_FS(FB_FS), .sys_tog(sys_tog),
-	.cfg_rd(fb_cfg_rd), .cfg_we(fb_cfg_we), .cfg_half(fb_cfg_half),
-	.sram_a(SRAM_A), .sram_dq(SRAM_DQ), .sram_oe_n(SRAM_OE_N), .sram_we_n(SRAM_WE_N),
-	.sram_ub_n(SRAM_UB_N), .sram_lb_n(SRAM_LB_N)
+	.sram_ceN(sram_ceN), .sram_weN(sram_weN), .sram_oeN(sram_oeN), .sram_writeMaskN(sram_writeMaskN),
+	.sram_address(sram_address), .sram_dataIn(sram_dataIn), .sram_dataOut(sram_dataOut),
+	.sram_dataDir(sram_dataDir)
 );
-
-`ifdef MEMTEST
-memtest memtest
-(
-	.clk(clk_sys),
-	.reset(reset),
-	.FB0_A(FB0_A), .FB0_DO(FB0_DO), .FB0_WE(FB0_WE), .FB0_RD(FB0_RD), .FB0_DI(FB0_DI),
-	.FB1_A(FB1_A), .FB1_DO(FB1_DO), .FB1_WE(FB1_WE), .FB1_RD(FB1_RD), .FB1_DI(FB1_DI),
-	.FB_FS(FB_FS), .cfg_rd(fb_cfg_rd), .cfg_we(fb_cfg_we), .cfg_half(fb_cfg_half),
-	.sdr_addr(s32x_sdr_addr), .sdr_rd(s32x_sdr_rd), .sdr_wr(s32x_sdr_wr), .sdr_din(s32x_sdr_din),
-	.sdr_dout(sdr_do[0]), .sdr_busy(sdr_busy[0]),
-	.sram_passes(), .sram_fail(),
-	.sweep_cur(memtest_status[2:0]), .sweep_done(memtest_status[10:3]), .sweep_fail(memtest_status[18:11]),
-	.sdram_passes(memtest_status[34:19]), .sdram_fail(memtest_status[35])
-);
-`else
-// Production SRAM timing, from the hardware sweep: reads need more than 28 ns, 37 ns works.
-assign fb_cfg_rd   = 4'd4;    // 37 ns read capture
-assign fb_cfg_we   = 4'd2;    // 19 ns WE pulse
-assign fb_cfg_half = 1'b0;
-assign memtest_status = '0;
-`endif
 
 ///////////////////////////////////////////////////
 // SDRAM (upstream sdram.sv, Pocket timing patch). Byte addresses, 32 MB usable:
@@ -810,7 +791,7 @@ sdram sdram
 	.dout1(sdr_do[1]),
 	.busy1(sdr_busy[1]),
 
-	// Port 2 (cart SRAM on MiSTer) is unused: cart SRAM is in s32x_save_ram
+	// Port 2 (cart SRAM on MiSTer) is unused: cart SRAM is on the cart_sram_* ports
 	.addr2(24'd0),
 	.rd2(1'b0),
 	.wr2(2'b00),
