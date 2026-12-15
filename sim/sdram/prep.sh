@@ -6,7 +6,7 @@ set -euo pipefail
 repo=$(cd "$(dirname "$0")/../.." && pwd)
 out=$repo/build/sim/sdram_hoisted.sv
 mkdir -p "$(dirname "$out")"
-python3 - "$repo/src/fpga/core/rtl/S32X_MiSTer/rtl/sdram.sv" "$out" <<'PY'
+python3 - "$repo/rtl/S32X_MiSTer/rtl/sdram.sv" "$out" <<'PY'
 import re, sys
 src, out = sys.argv[1], sys.argv[2]
 lines = open(src, newline='').read().replace('\r\n', '\n').split('\n')

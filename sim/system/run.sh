@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Full-system simulation (Questa FSE). Usage: sim/system/run.sh +rom=<file> [+frames=N] [+trace]
-# Mixed Verilog/VHDL; source list generated from ap_core.qsf by gen_files.py.
+# Mixed Verilog/VHDL; source list generated from sim/system/sources.txt by gen_files.py.
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/../.." && pwd)
 Q=${QUESTA_BIN:-$HOME/altera_lite/25.1std/questa_fse/bin}
@@ -25,7 +25,7 @@ if [ "${SKIP_COMPILE:-0}" != 1 ]; then
     "$Q/vmap" altera_mf "$INTEL/vhdl/altera_mf" >/dev/null
     list=$(python3 "$repo/sim/system/gen_files.py")
     # ddram.sv is only used by the SIM_DDRAM_REF reference (MiSTer's DDR3 path for the 32X SDRAM)
-    python3 "$repo/sim/common/hoist_decls.py" "$repo/src/fpga/core/rtl/S32X_MiSTer/rtl/ddram.sv" "$work/ddram_sim.sv"
+    python3 "$repo/sim/common/hoist_decls.py" "$repo/rtl/S32X_MiSTer/rtl/ddram.sv" "$work/ddram_sim.sv"
     # VHDL in one call with -autoorder: Quartus accepts use-before-definition (e.g. bram.vhd,
     # T80_Pack listed last); Questa sorts the design units by dependency.
     vhd=$(echo "$list" | awk '$1=="vcom"{print "'"$repo"'/"$2}')
@@ -48,7 +48,7 @@ if [ "${FAST_BIOS:-0}" = 1 ]; then
     # Sim-only shortcut: the master BIOS's SDRAM fill-and-verify test takes ~130 ms of simulated
     # time. Branch from its start (0x1C0) to the success path (0x20C, which still clears SDRAM).
     mkdir -p core/bios_mif
-    cp "$repo"/src/fpga/core/bios_mif/*.mif core/bios_mif/
+    cp "$repo"/build/bios_mif/*.mif core/bios_mif/
     # It also replaces the cartridge checksum loop (0x264-0x282, one word at a time over the whole
     # ROM: ~850 ms for 3 MB) by loading the sum computed here from the ROM file.
     rom=""
@@ -73,9 +73,9 @@ for addr, val in patch:
 open(p, 'w').write(t)
 PY
 else
-    ln -sfn "$repo/src/fpga/core/bios_mif" core/bios_mif
+    ln -sfn "$repo/build/bios_mif" core/bios_mif
 fi
-cp -f "$repo"/src/fpga/core/rtl/S32X_MiSTer/rtl/FX68K/*.mem .
+cp -f "$repo"/rtl/S32X_MiSTer/rtl/FX68K/*.mem .
 # ACC=1 keeps full signal visibility for diagnostics (slower)
 # +initreg+0: every register starts at 0, like FPGA power-up (upstream has many registers
 # without a reset, e.g. the Genesis bus arbiter's refresh timers, which would stay X otherwise).

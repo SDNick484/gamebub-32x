@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Reset the S32X_MiSTer submodule to its pinned commit and apply our patches from
-# src/fpga/core/rtl/patches/ (in name order). Idempotent; run automatically by Quartus via
-# src/fpga/core/pre_flow.tcl, or by hand.
+# rtl/patches/ (in name order). Idempotent; run by the synthesis flow (synth/synth_s32x.tcl) and
+# the sims that compile upstream sources, or by hand.
 set -euo pipefail
 
 repo=$(cd "$(dirname "$0")/.." && pwd)

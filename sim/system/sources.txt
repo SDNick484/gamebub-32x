@@ -1,0 +1,26 @@
+# Source manifest for the full-system simulation (sim/system/gen_files.py), paths relative to the
+# repo root. Same file set the Pocket build compiled through ap_core.qsf, minus its APF glue,
+# loaders and PLL. Kinds: QIP (expanded), VERILOG, SYSTEMVERILOG, VHDL.
+# The simulation compiles the original Intel-primitive sources against Questa's altera_mf
+# libraries; the Vivado flow uses synth/files.f with the compatibility layer instead.
+SYSTEMVERILOG rtl/s32x/s32x_system.sv
+SYSTEMVERILOG rtl/s32x/fb_sram.sv
+SYSTEMVERILOG sim/common/memtest.sv
+SYSTEMVERILOG rtl/s32x/s32x_sdram_front.sv
+SYSTEMVERILOG rtl/s32x/s32x_save_ram.sv
+SYSTEMVERILOG rtl/s32x/s32x_msg_rom.sv
+QIP rtl/S32X_MiSTer/rtl/FX68K/fx68k.qip
+QIP rtl/S32X_MiSTer/rtl/GEN/GEN.qip
+QIP rtl/S32X_MiSTer/rtl/CART/cart.qip
+QIP rtl/S32X_MiSTer/rtl/SH/SH7604/SH7604.qip
+VERILOG rtl/S32X_MiSTer/rtl/SH_mem.v
+QIP rtl/S32X_MiSTer/rtl/32X/32X.qip
+SYSTEMVERILOG rtl/S32X_MiSTer/rtl/32X_mem.sv
+VERILOG rtl/S32X_MiSTer/rtl/vdp_mem.v
+SYSTEMVERILOG rtl/S32X_MiSTer/rtl/sdram.sv
+VHDL rtl/S32X_MiSTer/rtl/bram.vhd
+VHDL rtl/S32X_MiSTer/rtl/mlab.vhd
+VHDL rtl/S32X_MiSTer/rtl/CEGen.vhd
+VHDL rtl/S32X_MiSTer/rtl/snd_mix.vhd
+SYSTEMVERILOG rtl/S32X_MiSTer/rtl/cheatcodes.sv
+SYSTEMVERILOG rtl/S32X_MiSTer/rtl/cofi.sv

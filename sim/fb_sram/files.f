@@ -1,1 +1,1 @@
-src/fpga/core/fb_sram.sv
+rtl/s32x/fb_sram.sv

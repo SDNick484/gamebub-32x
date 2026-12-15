@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
-"""Emit the source list for sim/system from ap_core.qsf (expanding .qip files), so the full-system
-simulation compiles exactly what Quartus compiles. sdram.sv is replaced by the sim-only hoisted
-copy (see sim/sdram/prep.sh). Output lines: '<vlog|vcom> <path>' relative to the repo root."""
+"""Emit the source list for sim/system from sim/system/sources.txt (expanding .qip files), the same
+file set the Pocket's ap_core.qsf compiled. sdram.sv is replaced by the sim-only hoisted copy (see
+sim/sdram/prep.sh). Output lines: '<vlog|vcom> <path>' relative to the repo root."""
 import os, re, sys
 from pathlib import Path
 
 repo = Path(__file__).resolve().parents[2]
-fpga = repo / "src/fpga"
 files = []
 
 def add(path: Path):
@@ -18,15 +17,10 @@ def add(path: Path):
                              path.read_text()):
             add((path.parent / m.group(2)).resolve())
 
-for line in (fpga / "ap_core.qsf").read_text().splitlines():
-    m = re.match(r'set_global_assignment -name (VERILOG|SYSTEMVERILOG|VHDL|QIP)_FILE (\S+)', line)
-    if not m:
-        continue
-    p = fpga / m.group(2)
-    if 'apf/' in m.group(2) or 'agg23/' in m.group(2) or 'core/pll/' in m.group(2) or \
-       m.group(2) in ('core/core_top.v', 'core/core_bridge_cmd.v', 'core/pll_core.v'):
-        continue   # APF glue, loader/I2S and PLL live in core_top, outside the system bench
-    add(p)
+for line in (repo / "sim/system/sources.txt").read_text().splitlines():
+    m = re.match(r'(VERILOG|SYSTEMVERILOG|VHDL|QIP)\s+(\S+)', line)
+    if m:
+        add(repo / m.group(2))
 
 # Quartus accepts direct instantiation written as 'label : work.entity'; strict VHDL needs
 # 'label : entity work.entity'. Such files get a fixed sim-only copy in build/sim/vhdl/.
@@ -95,7 +89,7 @@ for kind, p in files:
         # Third-party Verilog: sim-only copy with upstream's `define SIM removed (so the
         # synthesized branch is what gets simulated), preprocessed, then use-before-declaration
         # hoisted.
-        out = repo / 'build/sim/hoisted' / p.relative_to(repo / 'src/fpga/core/rtl')
+        out = repo / 'build/sim/hoisted' / p.relative_to(repo / 'rtl')
         out.parent.mkdir(parents=True, exist_ok=True)
         nosim = out.with_suffix(out.suffix + '.src')
         src_text = p.read_text(errors='replace').replace('\r\n', '\n')

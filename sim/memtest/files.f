@@ -1,2 +1,2 @@
-src/fpga/core/fb_sram.sv
-src/fpga/core/memtest.sv
+rtl/s32x/fb_sram.sv
+sim/common/memtest.sv
