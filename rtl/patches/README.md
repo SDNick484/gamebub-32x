@@ -1,10 +1,10 @@
 # Local patches to S32X_MiSTer
 
-`src/fpga/core/rtl/S32X_MiSTer` is a git submodule of https://github.com/MiSTer-devel/S32X_MiSTer
+`rtl/S32X_MiSTer` is a git submodule of https://github.com/MiSTer-devel/S32X_MiSTer
 pinned to a specific commit (see `git submodule status`). We never commit changes inside it.
 Instead, each local modification is a patch here, applied in name order by
-`tools/prepare_upstream.sh`. Quartus runs that script automatically before every compile
-(`core/pre_flow.tcl`).
+`tools/prepare_upstream.sh`. The Vivado flow (`synth/synth_s32x.tcl`) runs it before reading
+sources. Patches 0001-0012 come from the Analogue Pocket port unchanged; 0013 on are Game Bub's.
 
 | Patch | Why |
 |---|---|
@@ -19,6 +19,7 @@ Instead, each local modification is a patch here, applied in name order by
 | `0010-cart-eeprom-external.patch` | `cart.sv`: the serial EEPROM's 1 KB storage (an internal `spram`) becomes ports (`EEPROM_A/D/WE/Q`), so `s32x_save_ram.sv` can hold it in the save RAM that the Pocket loads and saves (REQ-SAVE-01). Same one-clock read latency as the `spram` |
 | `0011-bios-load-port.patch` | `MDROM.v`/`SHROM.v` become dual-port RAMs with a load port, plumbed out through `IF.sv` and `32X.sv` (`BIOS_WE/A/D`), so the Pocket loads the BIOS from the SD card and the bitstream carries none (REQ-APF-03b). The `.mif` preload remains only under the simulation define `BIOS_MIF`. Supersedes patch 0003's init-file path for synthesis |
 | `0012-export-aden.patch` | `IF.sv`/`32X.sv`: export the adapter-enable bit `ADEN`, so `core_top.v` can show the missing-BIOS screen only when a game actually switches to 32X mode (Genesis games don't need the BIOS) |
+| `0013-vivado-syntax.patch` | Vivado/strict-SV syntax only, no functional change under Quartus: `SH_core.sv`'s bare `` `elsif `` becomes `` `else `` (what Quartus does with it; a strict preprocessor drops the non-DEBUG `REGS_RAN` assign), `DMAC.sv` (Florin's gamebub-saturn fix) and `teamplayer.sv` get per-element assigns instead of unpacked net arrays declared with initializers, `EEPROM_24CXX.sv` declares its procedurally assigned `dbg_last_state` as `output reg`, and `sdram.sv` drives its `inout` `SDRAM_DQ` from data and output-enable registers (an inout port must be a net) |
 
 Removed: `0005-sh2-ubc-disable.patch` turned off both SH-2s' User Break Controller (UBC) to save
 ~245 ALMs, assuming only debuggers use it. Upstream's UBC is just its registers (the break
@@ -26,8 +27,11 @@ interrupt is tied off), and After Burner Complete keeps its PWM sample-buffer in
 BARA register at 0xFFFFFF40; with the UBC disabled the index never advanced and the PWM-played
 sounds (cannon, missiles) were silent. Number 0005 stays unused.
 
-To add a patch: start from a clean checkout (`git -C src/fpga/core/rtl/S32X_MiSTer checkout -- .`,
-not the patched tree, or the diff will include the existing patches), edit files in the submodule, `git -C src/fpga/core/rtl/S32X_MiSTer diff > src/fpga/core/rtl/patches/NNNN-name.patch`,
+Planned: restore CAS latency 2 (undo the CL3 part of 0002, which 0008's line read timing
+depends on) as 0014 or later, only after the Game Bub's W9825G6KH-6 is validated on hardware at CL3.
+
+To add a patch: start from a clean checkout (`git -C rtl/S32X_MiSTer checkout -- .`,
+not the patched tree, or the diff will include the existing patches), edit files in the submodule, `git -C rtl/S32X_MiSTer diff > rtl/patches/NNNN-name.patch`,
 then run `tools/prepare_upstream.sh` to confirm the full series applies to a clean checkout.
 
 Licensing: S32X_MiSTer has no top-level LICENSE. fx68k, jt12/jt89 and `sdram.sv` are GPLv3,

@@ -51,11 +51,8 @@ FIXUPS = {
                  ('\twire  [5:0] LRU_WRADDR = CACHE_WR_ADDR[9:4];', '\tassign LRU_WRADDR = CACHE_WR_ADDR[9:4];'),
                  ('\twire        LRU_WE = ', '\tassign LRU_WE = '),
                  ('\tbit  [5:0] LRU_A_Q,LRU_B_Q;\n\tCACHE_LRU lru_a(', '\tCACHE_LRU lru_a(')],
-    # SH_core.sv has a bare `elsif (no macro name) before the non-DEBUG REGS_RAN assignment. Quartus
-    # treats it as `else; Questa takes the next token ('assign') as the macro name and drops the line,
-    # leaving the register file's read address A undriven (every Rn operand then reads the wrong
-    # register: the master SH-2 went off the rails in its BIOS at 56.8 ms).
-    'SH_core.sv': [('`elsif\n', '`else\n')],
+    # (SH_core.sv's bare `elsif, which Questa reads as a macro name and so drops the non-DEBUG
+    # REGS_RAN assignment, is fixed at the source by patch 0013 for Vivado's sake.)
     'vdp_mem.v': [('\t\t.q_b(q_b)\n\t);\n\nendmodule\n\nmodule vdp_obj_visinfo',
                    '\t\t.q_b(q_b[10:0])\n\t);\n\tassign q_b[21:11] = 11\'d0;\n\nendmodule\n\nmodule vdp_obj_visinfo')],
 }
@@ -104,8 +101,22 @@ for kind, p in files:
         # very forward references we are fixing: only the preprocessed output matters.
         if pre.exists():
             pre.unlink()
-        subprocess.run([q + '/vlog', '-sv', '-quiet', '-E', str(pre), str(p_src)],
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, cwd=str(out.parent))
+        if os.path.exists(q + '/vlog'):
+            subprocess.run([q + '/vlog', '-sv', '-quiet', '-E', str(pre), str(p_src)],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, cwd=str(out.parent))
+        else:
+            # No Questa (e.g. the Verilator smoke runs): Verilator's preprocessor, no line markers.
+            # translate_off regions go first, as in Vivado: Verilator rejects what some hold (the
+            # tri0/tri1 redeclarations of megafunction wrapper inputs).
+            vl_src = out.with_suffix(out.suffix + '.vl')
+            vl_src.write_text(re.sub(
+                r'//\s*(synopsys|synthesis|pragma)\s+translate_off.*?//\s*(synopsys|synthesis|pragma)\s+translate_on[^\n]*',
+                lambda m: '\n' * m.group(0).count('\n'), p_src.read_text(), flags=re.S))
+            with open(pre, 'w') as fo:
+                subprocess.run(['verilator', '-E', '-P', str(vl_src)], stdout=fo,
+                               stderr=subprocess.DEVNULL, cwd=str(out.parent))
+            if pre.stat().st_size == 0:
+                pre.unlink()
         if not pre.exists():
             sys.exit(f"preprocessing failed: {p}")
         if p.name in NO_HOIST:
