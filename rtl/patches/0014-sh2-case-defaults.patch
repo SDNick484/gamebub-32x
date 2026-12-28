@@ -1,0 +1,39 @@
+diff --git a/rtl/SH/core/SH_core.sv b/rtl/SH/core/SH_core.sv
+--- a/rtl/SH/core/SH_core.sv
++++ b/rtl/SH/core/SH_core.sv
+@@ -388,7 +388,7 @@ module SH_core
+ 			SIMM12: temp = {{20{ir_imm[11]}},ir_imm[11:0]};
+ 			ZERO:   temp = 32'h00000000;
+ 			ONE:    temp = 32'h00000001;
+-			VECT:   temp = {{24{1'b0}},      vec};
++			default:temp = {{24{1'b0}},      vec};	//VECT
+ 		endcase
+ 		
+ 		if (PIPE.EX.DI.BR.BI) begin
+@@ -404,7 +404,7 @@ module SH_core
+ 		case (PIPE.EX.DI.CTRL.S)
+ 			SR_:  SCR_VAL = SR & 32'h000003F3;
+ 			GBR_: SCR_VAL = GBR;
+-			VBR_: SCR_VAL = VBR;
++			default: SCR_VAL = VBR;	//VBR_
+ 		endcase
+ 		
+ 		if (BP_A_EXEX) begin
+@@ -570,7 +570,7 @@ module SH_core
+ 		case (PIPE.EX.DI.MEM.ADDS)
+ 			ALUA:    MA_ADDR = REG_A;
+ 			ALUB:    MA_ADDR = REG_B;
+-			ALURES:  MA_ADDR = ALU_RES;
++			default: MA_ADDR = ALU_RES;	//ALURES
+ 		endcase
+ 	end
+ 	
+@@ -579,7 +579,7 @@ module SH_core
+ 		case (PIPE.EX.DI.MEM.WDS)
+ 			ALUA: MA_WD = REG_A;
+ 			ALUB: MA_WD = REG_B;
+-			ALURES: MA_WD = ALU_RES;
++			default: MA_WD = ALU_RES;	//ALURES
+ 		endcase
+ 	end
+ 	

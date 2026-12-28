@@ -69,21 +69,21 @@ Framework memories:
 
 | Block | LUT | FF | RAMB36 | RAMB18 | DSP |
 |---|---|---|---|---|---|
-| **`s32x_system`** | **24,860** (39%) | **16,204** (13%) | **37** | **19** | **32** (13%) |
-| `S32X` | 14,243 | 7,832 | 1 | 10 | 14 |
-| - `MSH` (master SH-2) | 6,559 | 3,406 | 0 | 4 | 7 |
-| - `SSH` (slave SH-2) | 6,825 | 3,401 | 0 | 4 | 7 |
-| - `s32x_if` | 510 | 744 | 1 | 1 | 0 |
+| **`s32x_system`** | **25,079** (40%) | **15,985** (13%) | **37** | **19** | **32** (13%) |
+| `S32X` | 14,479 | 7,615 | 1 | 10 | 14 |
+| - `MSH` (master SH-2) | 6,635 | 3,300 | 0 | 4 | 7 |
+| - `SSH` (slave SH-2) | 7,000 | 3,290 | 0 | 4 | 7 |
+| - `s32x_if` | 490 | 744 | 1 | 1 | 0 |
 | - `S32X_VDP` | 247 | 264 | 0 | 1 | 0 |
-| `gen` (Genesis) | 9,976 | 7,007 | 36 | 9 | 18 |
-| - `M68K` | 3,213 | 1,472 | 0 | 1 | 0 |
-| - `fm` (YM2612) | 1,728 | 1,237 | 0 | 2 | 0 |
-| - `vdp` | 1,529 | 1,344 | 2 | 6 | 0 |
-| - `Z80` | 1,489 | 355 | 0 | 0 | 0 |
-| `cart` | 110 | 115 | 0 | 0 | 0 |
-| `s32x_sdram_front` | 110 | 222 | 0 | 0 | 0 |
-| `sdram` | 167 | 650 | 0 | 0 | 0 |
-| `fb_sram` | 51 | 193 | 0 | 0 | 0 |
+| `gen` (Genesis) | 9,984 | 7,005 | 36 | 9 | 18 |
+| - `M68K` | 3,236 | 1,471 | 0 | 1 | 0 |
+| - `fm` (YM2612) | 1,753 | 1,237 | 0 | 2 | 0 |
+| - `vdp` | 1,508 | 1,344 | 2 | 6 | 0 |
+| - `Z80` | 1,478 | 355 | 0 | 0 | 0 |
+| `cart` | 112 | 115 | 0 | 0 | 0 |
+| `s32x_sdram_front` | 83 | 222 | 0 | 0 | 0 |
+| `sdram` | 168 | 650 | 0 | 0 | 0 |
+| `fb_sram` | 53 | 193 | 0 | 0 | 0 |
 
 The framework top adds about 2,700 LUTs without the demo core.
 
@@ -93,18 +93,15 @@ Worst slack in ns, all constraints met:
 
 | Clock | Synthesis: setup | hold | Routed: setup | hold |
 |---|---|---|---|---|
-| clk_sys, 53.693 MHz (18.624 ns) | 2.195 | 0.172 | 0.456 | 0.038 |
-| clk_ram, 107.386 MHz (9.312 ns) | 3.518 | 0.207 | 2.735 | 0.098 |
-| clk_sys to clk_ram | 3.018 | 0.244 | 1.033 | 0.240 |
-| clk_ram to clk_sys | 2.869 | 0.295 | 1.404 | 0.155 |
+| clk_sys, 53.693 MHz (18.624 ns) | 1.355 | 0.172 | 0.851 | 0.028 |
+| clk_ram, 107.386 MHz (9.312 ns) | 3.281 | 0.207 | 2.809 | 0.112 |
+| clk_sys to clk_ram | 1.307 | 0.244 | 0.907 | 0.289 |
+| clk_ram to clk_sys | 3.759 | 0.295 | 1.752 | 0.119 |
 
-**These numbers leave out the paths through 216 latches.** Four `always_comb` cases in each SH-2's
-`SH_core.sv` (`temp`, `SCR_VAL`, `MA_ADDR`, `MA_WD`) cover only the enum's named values, so Vivado
-infers latches gated by pipeline registers, not a clock, and does not time through them. `SH_pkg.sv`
-never produces the missing values. A measurement copy with the last named value of each case made
-the `default` has no latches, so every path is timed: clk_sys setup is 1.355 ns after synthesis and
-**0.851 ns routed** (clk_ram 2.809, clk_sys to clk_ram 0.907), with the same block RAM. So the untimed
-paths hide no violation, but each build would have to be trusted on that point (section 5).
+The netlist has no latches, so every internal path is timed. Without patch 0014 Vivado inferred 216 in
+the SH-2s, gated by pipeline registers, and did not time the paths through them. The patch gives
+four `case` statements a `default` for enum values that the decoder never produces: `Decode()` was run
+in Questa for all 65,536 opcodes with every state, branch condition and version (2,097,152 cases).
 
 ## 2. Simulation
 
@@ -166,6 +163,8 @@ abort a display read); only the pin layer changed (section 3).
   Pocket's multicycle and false paths over (sdram to the 32X interface, mid-edge sampling
   registers, the line buffer).
 - `tools/container/`: the build container.
+- `rtl/patches/0014-sh2-case-defaults.patch`: removes the latches Vivado inferred in the SH-2 (section 1),
+  inference only.
 
 ## 4. Replacing the Pocket glue (M2 plan)
 
@@ -179,7 +178,7 @@ Bub counterparts, following the MD core's shell (`chisel/src/megadrive/HandheldM
 | video formatter, scaler slots | VideoV0 through an `md_video_bridge.sv`-style bridge: the core's 320 x 224 (or 256 x 224) RGB with `ce_pix` written into the framework framebuffer at 15-bit color |
 | pad mapping | InputExtendedV0 (MD's `md_pad_io.sv`): 3- and 6-button pads |
 | `pll_core.v` | Game Bub MMCM (MD's `Mmcm.scala`): 53.693 and 107.386 MHz, rising edges aligned |
-| SDRAM pins | SdramV0 (`dataIn/dataOut/dataDir`): an adapter around `sdram.sv`'s `SDRAM_DQ`; chip 0 only, CL3 / tRCD 3 (patch 0002) until hardware validates CL2 (planned patch 0014+) |
+| SDRAM pins | SdramV0 (`dataIn/dataOut/dataDir`): an adapter around `sdram.sv`'s `SDRAM_DQ`; chip 0 only, CL3 / tRCD 3 (patch 0002) until hardware validates CL2 (planned patch 0015+) |
 | `s32x_save_ram.sv` (block RAM) | a small arbiter giving `cart_sram_*` (with `cart_sram_busy`) and `cart_eeprom_*` the SRAM upper half, interleaved with `fb_sram`'s idle slots; or `sdram.sv` port 2 as on MiSTer |
 
 ### M2 steps
@@ -189,15 +188,12 @@ Bub counterparts, following the MD core's shell (`chisel/src/megadrive/HandheldM
 2. Add saves (SRAM upper half) and check them across power cycles.
 3. Turn the 32X on: fb_sram on the real SRAM, BIOS loading, the 32X test set from the Pocket's
    `docs/game-matrix.md`. Compare against the Pocket on the same games.
-4. After hardware validation at CL3, patch 0014: CL2 (and the matching 0008 line-read timing).
+4. After hardware validation at CL3, patch 0015: CL2 (and the matching 0008 line-read timing).
 
 ## 5. Open risks
 
-- **SH-2 latches.** The paths through them are untimed (section 1). Giving the four cases in `SH_core.sv`
-  a `default` would close the gap; it is an inference fix for values that never occur, but it touches
-  the SH-2, so it waits for the owner's decision.
 - **Out-of-context numbers.** Block RAM is the sum of two separate builds, and routed timing has no I/O,
-  clock tree or framework around it. With 12 RAMB36 free and 0.46 ns routed slack, the integrated M2
+  clock tree or framework around it. With 12 RAMB36 free and 0.85 ns routed slack, the integrated M2
   build has to confirm both.
 - **SDRAM and SRAM pins.** Their timing is excluded here. `fb_sram`'s IOB registers and ODDR help the
   SRAM pins; the SDRAM pins need their own IOB packing in M2.
