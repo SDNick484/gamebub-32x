@@ -41,7 +41,10 @@ mounts=(-v "$repo:/work/gamebub-32x" -v "$EDA_DIR:/opt/eda")
 [ -d "$REF_DIR" ] && mounts+=(-v "$REF_DIR:/work/ref:ro")
 [ -d "$INSTALLERS_DIR" ] && mounts+=(-v "$INSTALLERS_DIR:/installers:ro")
 
-envs=()
+# Vivado's usage reporting lists the host's devices through libudev when routing or a bitstream
+# finishes, and in a container that aborts it ("realloc(): invalid pointer") unless the system's
+# libudev is loaded first.
+envs=(-e LD_PRELOAD=/lib/x86_64-linux-gnu/libudev.so.1)
 if [ -d "$INSTALLERS_DIR" ]; then
     lic=${QUESTA_LICENSE:-}
     if [ -z "$lic" ]; then

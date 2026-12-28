@@ -2,6 +2,8 @@
 # fit and timing estimates before the board integration. Modeled on Florin's gamebub-saturn
 # synth_saturn.tcl. Run from the repo root in the container:
 #   tools/container/run.sh vivado -mode batch -source synth/synth_s32x.tcl
+# With place and route (timing_routed.rpt, util_hier_routed.rpt):
+#   tools/container/run.sh env S32X_IMPL=1 vivado -mode batch -source synth/synth_s32x.tcl
 # Outputs in build/synth: util.rpt, util_hier.rpt, ram.rpt, timing.rpt, synth.dcp.
 set synth_dir [file dirname [file normalize [info script]]]
 set repo_dir  [file normalize [file join $synth_dir ..]]
