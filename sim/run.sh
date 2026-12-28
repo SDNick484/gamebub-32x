@@ -23,6 +23,8 @@ libs=(-L "$QUESTA_BIN/../intel/verilog/altera_mf")
 if [ -f "$repo/sim/$bench/libs.txt" ]; then
     for l in $(sed -e 's/#.*//' "$repo/sim/$bench/libs.txt"); do libs+=(-L "$QUESTA_BIN/../intel/verilog/$l"); done
 fi
-"$QUESTA_BIN/vlog" -sv -quiet "${libs[@]}" ${VLOG_DEFS:-} $files "$repo/sim/$bench/tb_$bench.sv"
+# 2244: upstream's initialized variables in always blocks are implicitly static, as Quartus builds
+# them; Questa 2025.2 makes that an error unless told otherwise (sim/system/run.sh does the same).
+"$QUESTA_BIN/vlog" -sv -quiet -suppress 2244 "${libs[@]}" ${VLOG_DEFS:-} $files "$repo/sim/$bench/tb_$bench.sv"
 "$QUESTA_BIN/vsim" -c -quiet "${libs[@]}" ${VSIM_ARGS:-} "tb_$bench" -do "run -all; quit -f" | tee sim.log | grep -vE "^# (Loading|//)"
 grep -q "^# PASS" sim.log
