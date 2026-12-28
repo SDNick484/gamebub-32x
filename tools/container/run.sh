@@ -52,6 +52,8 @@ if [ -d "$INSTALLERS_DIR" ]; then
 fi
 opts=(--rm --init --hostname gamebub-32x-eda)
 [ -n "${QUESTA_MAC:-}" ] && opts+=(--mac-address "$QUESTA_MAC")
+# stdin reaches the container only from a terminal (docker refuses -t without one), so never feed
+# run() a heredoc or a pipe: put container-side scripts in files, as the install commands do.
 [ -t 0 ] && opts+=(-it)
 
 run() { docker run "${opts[@]}" "${mounts[@]}" "${envs[@]}" "$IMAGE" "$@"; }
@@ -62,51 +64,11 @@ shell)
     ;;
 install-vivado)
     [ -d "$INSTALLERS_DIR" ] || die "no installers directory at $INSTALLERS_DIR (set INSTALLERS_DIR)"
-    run bash -s <<'EOS'
-set -euo pipefail
-cfg=/work/gamebub-32x/tools/container/vivado_install_config.txt
-stage=/opt/eda/.staging/vivado
-# Accepted forms, first match wins: an extracted installer directory (has xsetup), the offline
-# "single file download" archive (*.tar.gz / *.tar), or the web installer (*.bin).
-xsetup=$(find /installers -maxdepth 3 -name xsetup -type f 2>/dev/null | head -1)
-if [ -z "$xsetup" ]; then
-    archive=$(ls -1 /installers/*Unified*.tar.gz /installers/*Unified*.tar /installers/*Vivado*.tar.gz 2>/dev/null | head -1 || true)
-    webinst=$(ls -1 /installers/*Unified*.bin /installers/*Vivado*.bin 2>/dev/null | head -1 || true)
-    rm -rf "$stage"; mkdir -p "$stage"
-    if [ -n "$archive" ]; then
-        echo "extracting $archive (needs about its own size again in $stage)"
-        tar -xf "$archive" -C "$stage"
-    elif [ -n "$webinst" ]; then
-        echo "unpacking web installer $webinst"
-        sh "$webinst" --keep --noexec --target "$stage"
-        echo "The web installer downloads during install and needs an AMD account token:"
-        "$stage/xsetup" -b AuthTokenGen
-    else
-        echo "no Vivado installer found in /installers" >&2; exit 1
-    fi
-    xsetup=$(find "$stage" -maxdepth 3 -name xsetup -type f | head -1)
-fi
-echo "installer: $xsetup"
-"$xsetup" --agree XilinxEULA,3rdPartyEULA --batch Install --config "$cfg"
-rm -rf /opt/eda/.staging
-ls -d /opt/eda/Xilinx/*/Vivado /opt/eda/Xilinx/Vivado/* 2>/dev/null
-EOS
+    run /work/gamebub-32x/tools/container/install_vivado.sh
     ;;
 install-questa)
     [ -d "$INSTALLERS_DIR" ] || die "no installers directory at $INSTALLERS_DIR (set INSTALLERS_DIR)"
-    run bash -s <<'EOS'
-set -euo pipefail
-inst=$(ls -1 /installers/QuestaSetup-*-linux.run 2>/dev/null | head -1 || true)
-[ -n "$inst" ] || { echo "no QuestaSetup-*-linux.run in /installers" >&2; exit 1; }
-ver=$(basename "$inst" | sed -E 's/QuestaSetup-([0-9.]+std|[0-9.]+pro|[0-9.]+)[.-].*/\1/')
-dest=/opt/eda/intelFPGA/$ver
-mkdir -p "$dest"
-# The .run installer insists on being executable; the installers directory is mounted read-only.
-cp "$inst" /tmp/questa_setup.run && chmod +x /tmp/questa_setup.run
-/tmp/questa_setup.run --mode unattended --accept_eula 1 --installdir "$dest"
-rm -f /tmp/questa_setup.run
-ls -d "$dest"/questa_fse/bin
-EOS
+    run /work/gamebub-32x/tools/container/install_questa.sh
     ;;
 vivado-configgen)
     # Writes a fresh install_config.txt for the installer at hand (interactive), if the template

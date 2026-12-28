@@ -51,9 +51,15 @@ tools/container/run.sh install-vivado   # into $EDA_DIR/Xilinx
 tools/container/run.sh install-questa   # into $EDA_DIR/intelFPGA/<version>
 ```
 
-If `install-vivado` rejects `vivado_install_config.txt` (the key names change between Vivado
-releases), run `tools/container/run.sh vivado-configgen`, copy the Edition, Product and Modules
-lines it writes into `vivado_install_config.txt`, keep only Artix-7 enabled, and retry.
+Run `install-vivado` from a terminal when `installers/` holds the web installer: it asks for your AMD
+account (`xsetup -b AuthTokenGen`). The other forms, and `install-questa`, also work without one.
+The container-side steps are `install_vivado.sh` and `install_questa.sh` in this directory.
+
+`vivado_install_config.txt` is used as it is and matches Vivado 2025.2. If another release rejects it
+(module names change between releases), run `tools/container/run.sh vivado-configgen` after the failed
+install, which leaves the unpacked installer in `$EDA_DIR/.staging`. It writes
+`vivado_install_config.generated.txt`; replace `vivado_install_config.txt` with it, keeping
+`Destination=/opt/eda/Xilinx` and only the Artix-7 module enabled, and retry.
 
 ## Questa license
 
