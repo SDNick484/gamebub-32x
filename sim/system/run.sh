@@ -3,8 +3,8 @@
 # Mixed Verilog/VHDL; source list generated from sim/system/sources.txt by gen_files.py.
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/../.." && pwd)
-Q=${QUESTA_BIN:-$HOME/altera_lite/25.1std/questa_fse/bin}
-export SALT_LICENSE_SERVER=${SALT_LICENSE_SERVER:-$HOME/.altera.quartus/questa_lic.dat}
+source "$repo/sim/common/questa_env.sh"
+Q=$QUESTA_BIN
 INTEL=$Q/../intel
 
 # Parallel runs (WORK=...): prepare_upstream.sh resets and re-patches the submodule, which breaks

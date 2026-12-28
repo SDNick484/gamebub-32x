@@ -2,13 +2,12 @@
 # Run a Questa (Intel FPGA Starter Edition) testbench.
 # Usage: [VLOG_DEFS=+define+X=1] sim/run.sh <bench>     e.g. sim/run.sh fb_sram
 # Each bench is sim/<bench>/ with a files.f (paths relative to the repo root) and tb_<bench>.sv.
-# Needs the free Questa license: SALT_LICENSE_SERVER defaults to ~/.altera.quartus/questa_lic.dat.
+# Needs the free Questa license. sim/common/questa_env.sh finds Questa and the license.
 set -euo pipefail
 
 bench=${1:?usage: sim/run.sh <bench>}
 repo=$(cd "$(dirname "$0")/.." && pwd)
-QUESTA_BIN=${QUESTA_BIN:-$HOME/altera_lite/25.1std/questa_fse/bin}
-export SALT_LICENSE_SERVER=${SALT_LICENSE_SERVER:-$HOME/.altera.quartus/questa_lic.dat}
+source "$repo/sim/common/questa_env.sh"
 
 # Optional per-bench preparation step
 if [ -x "$repo/sim/$bench/prep.sh" ]; then "$repo/sim/$bench/prep.sh"; fi

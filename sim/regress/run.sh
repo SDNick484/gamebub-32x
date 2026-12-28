@@ -4,7 +4,8 @@
 #               protocol, VDP backdrop; checks the screen color after 2 frames.
 #   kolibri_*   Kolibri with FAST_BIOS to 60 ms: both SH-2s and the 68K through the 32X BIOS boot;
 #               checks the BIOS-read signatures (any bus/memory timing change shows up here).
-# Usage: sim/regress/run.sh     (KOLIBRI=<path to the Kolibri ROM>, default ~/Downloads/Kolibri*.32x)
+# Usage: sim/regress/run.sh     (KOLIBRI=<path to the Kolibri ROM>, default roms/Kolibri*.32x in the
+#        repo, which is gitignored and visible in the container)
 # Takes ~20 minutes. Results and logs in build/sim/regress/. Exit status 1 on any mismatch.
 set -uo pipefail
 repo=$(cd "$(dirname "$0")/../.." && pwd)
@@ -12,7 +13,7 @@ out=$repo/build/sim/regress
 mkdir -p "$out"
 golden() { awk -v k="$1" '$1==k {print $2}' "$repo/sim/regress/golden.txt"; }
 
-kolibri=${KOLIBRI:-$(ls ~/Downloads/Kolibri*.32x 2>/dev/null | head -1)}
+kolibri=${KOLIBRI:-$(ls "$repo"/roms/Kolibri*.32x 2>/dev/null | head -1)}
 [ -f "$kolibri" ] || { echo "error: Kolibri ROM not found (set KOLIBRI=...)"; exit 2; }
 python3 "$repo/sim/system/roms/make_padtest.py" "$out/padtest.bin" >/dev/null
 

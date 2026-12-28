@@ -96,12 +96,12 @@ for kind, p in files:
         import subprocess, os
         # Preprocess first (ifdef branches may declare the same names), then hoist.
         pre = out.with_suffix(out.suffix + '.pre')
-        q = os.environ.get('QUESTA_BIN', os.path.expanduser('~/altera_lite/25.1std/questa_fse/bin'))
+        q = os.environ.get('QUESTA_BIN', '')     # set by sim/common/questa_env.sh or the container
         # vlog -E writes the preprocessed file and then also compiles it, which can fail on the
         # very forward references we are fixing: only the preprocessed output matters.
         if pre.exists():
             pre.unlink()
-        if os.path.exists(q + '/vlog'):
+        if q and os.path.exists(q + '/vlog'):
             subprocess.run([q + '/vlog', '-sv', '-quiet', '-E', str(pre), str(p_src)],
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, cwd=str(out.parent))
         else:

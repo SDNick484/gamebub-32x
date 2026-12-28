@@ -1,8 +1,9 @@
 /out
 /build
 
-# Local BIOS dumps and Vivado output
+# Local BIOS dumps, ROMs and Vivado output
 /bios/
+/roms/
 /dist/
 *.jou
 *.log

@@ -7,7 +7,9 @@ installers, into a host directory that the container mounts at `/opt/eda`. The i
 
 Tested with Docker on a Linux host (Gentoo). On Windows 11, run everything in a WSL2 distribution
 with Docker installed inside it (or Docker Desktop's WSL2 backend), from the WSL2 shell, with the
-repo checked out on the WSL2 file system (`~/src/...`, not `/mnt/c/...`, which is very slow).
+repo checked out on the WSL2 file system (for example `/home/<user>/src/...`, not `/mnt/c/...`, which
+is very slow). Nothing here depends on `$HOME`, which may itself point into `/mnt/c`: paths are found
+relative to the repo.
 
 ## Layout on the host
 
