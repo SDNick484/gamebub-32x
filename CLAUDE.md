@@ -39,6 +39,7 @@ Everything runs in the container (`tools/container/README.md` for setup and the 
 tools/container/run.sh build                                      # image, once
 tools/container/run.sh synth/lint.sh                              # Verilator lint of the Vivado sources (fast)
 tools/container/run.sh vivado -mode batch -source synth/synth_s32x.tcl   # OOC synthesis -> build/synth/
+tools/container/run.sh env S32X_IMPL=1 vivado -mode batch -source synth/synth_s32x.tcl   # with routing
 tools/container/run.sh sim/run.sh fb_sram                         # Questa bench (fb_sram, sdram, sdram_front, vdp, ...)
 tools/container/run.sh sim/run_verilator.sh fb_sram               # Verilator smoke run (fb_sram only)
 ```
@@ -68,8 +69,8 @@ behavior, stop and ask the owner.
 ## Block RAM budget rule
 
 Block RAM is the binding constraint: **framework + core must stay at or below 135 RAMB36** (a
-RAMB18 counts half). The framework's fixed cost is about 77 RAMB36 at 15-bit color (two 320 x 224
-framebuffers, the overlay and an SPI FIFO); the core's share is what is left. Before adding any
+RAMB18 counts half). The framework's fixed cost is 76.5 RAMB36 at 15-bit color (two 320 x 224
+framebuffers, the overlay and the SPI FIFOs) and the core measures 46.5, so 12 are left. Before adding any
 memory to the core, check its RAMB36 cost and update the inventory in `PORTING.md` section 1;
 after any change that can move memories, rerun `synth_s32x.tcl` and read `build/synth/ram.rpt`.
 Prefer the external memories: the cart ROM and 32X SDRAM go in SDRAM chip 0, the 32X framebuffers

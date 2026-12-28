@@ -1,14 +1,12 @@
 # Porting the 32X core to Game Bub (rev4)
 
-Status of milestone M1 (fit study): the RTL is adapted and the Vivado flow is written, but **no
-Vivado or Questa run has happened yet**. Neither tool is installed on the development machine
-(`../installers` does not exist, and the disk has about 9 GB free, too little for a 25-30 GB
-Vivado install). The numbers below are a block RAM inventory, Verilator lint and Verilator
-simulation; every Vivado number is still to be measured. Commands to get them:
+Status of milestone M1 (fit study): **done, and it fits.** Vivado 2025.2 synthesizes and routes the
+core out of context, timing is met, and the core plus the framework need 123 of 135 RAMB36 at 15-bit
+color. The four Questa benches pass on the vendored Pocket versions and on the Game Bub versions.
+Nothing has run on hardware yet. To reproduce (install the tools first, `tools/container/README.md`):
 
 ```sh
-tools/container/run.sh install-vivado && tools/container/run.sh install-questa
-tools/container/run.sh vivado -mode batch -source synth/synth_s32x.tcl   # build/synth/*.rpt
+tools/container/run.sh env S32X_IMPL=1 vivado -mode batch -source synth/synth_s32x.tcl   # build/synth/*.rpt
 for b in fb_sram sdram sdram_front vdp; do tools/container/run.sh sim/run.sh $b; done
 ```
 
@@ -17,89 +15,132 @@ and clk_ram 107.386 MHz from one MMCM, NTSC only.
 
 ## 1. Fit
 
-### Block RAM (estimate, the binding constraint)
+### Block RAM (measured, the binding constraint)
 
-Core memories after the compatibility layer (`rtl/gamebub/compat`), in RAMB36 equivalents
-(a RAMB18 counts 0.5):
+In RAMB36 equivalents (a RAMB18 counts 0.5):
 
-| Memory | Geometry | Primitive | RAMB36 |
-|---|---|---|---|
-| 68000 work RAM (`gen.sv`, 2 x `dpram #(15)`) | 2 x 32K x 8 | 32K x 1 cascades | 16 |
-| VDP VRAM (`gen.sv`, `dpram #(16,8)`) | 64K x 8 | 32K x 1 cascades | 16 |
-| Z80 RAM (`gen.sv`, `dpram #(13)`) | 8K x 8 | 8K x 4 | 2 |
-| VDP CRAM, VSRAM, sprite info, sprite cache (`vdp_mem.v`, `obj_cache`) | 64 x 9, 32 x 22, 64 x 7, 64 x 35, 4 x 128 x 8 | RAMB18 or LUTRAM | 0-4 |
-| FX68K microcode and nanocode ROMs | 1024 x 17, 336 x 68 | RAMB18, RAMB36 | 1.5 |
-| YM2612 sine and exponent tables (`jt12`) | 256 x 12, 256 x 10 | ROM, LUT or RAMB18 | 0-1 |
-| SH-2 caches, 2 CPUs (`CACHE_RAM`) | 2 x 4 x 1K x 8 | RAMB18 | 4 |
-| SH-2 cache tags, LRU, register file | 64 x 20, 64 x 6, 16 x 32 | LUTRAM (altdpram) | 0 |
-| 32X SH-2 BIOS (`SHROM`, loaded by patch 0011) | 2K x 16 | RAMB36 | 1 |
-| 32X 68K BIOS (`MDROM`), palette (`VDPPAL`) | 128 x 16, 256 x 16 (true dual port) | RAMB18 | 1 |
-| 32X VDP FIFO, PWM FIFOs, SDRAM line buffer and write queue | small | LUTRAM, registers | 0 |
-| 32X framebuffers, cart ROM, 32X SDRAM, cart save memory | external | SRAM / SDRAM | 0 |
-| **Core** | | | **about 42-47** |
+| | 15-bit color | 12-bit color |
+|---|---|---|
+| Core (`s32x_system`: 37 RAMB36 + 19 RAMB18) | 46.5 | 46.5 |
+| Framework | 76.5 (75 + 3 RAMB18) | 59.5 (57 + 5 RAMB18) |
+| **Total, of 135** | **123** (91%) | **106** (79%) |
+| Free | 12 | 29 |
 
-Framework (fixed cost, from `framework/src/main/scala/platform/handheld/HandheldTop.scala` and
-`framework/verilog/handheld/common.xdc`):
+So 15-bit color fits, and 12-bit color is a fallback worth 17 RAMB36. If more is needed, the largest
+single saving is the 64 KB 68000 work RAM (16 RAMB36): the MD core's `md_sram_64k` shows it can live
+in the SRAM, which here has room above the save area but shares bandwidth with the framebuffers.
+
+The two halves were synthesized separately and added; the first integrated build (M2) must confirm the
+sum. The framework number is the whole rev 4 top (`top_handheld`), generated from the unmodified
+framework with the demo core's video port set to 320 x 224 at each depth, and synthesized with the
+framework's own constraints. The demo core itself uses no block RAM.
+
+Core memories (`build/synth/ram.rpt`):
+
+| Memory | Geometry | RAMB36 |
+|---|---|---|
+| 68000 work RAM (`gen.sv`, 2 x `dpram #(15)`) | 2 x 32K x 8 | 16 |
+| VDP VRAM (`gen.sv`, `dpram #(16,8)`) | 64K x 8 | 16 |
+| Z80 RAM (`gen.sv`, `dpram #(13)`) | 8K x 8 | 2 |
+| VDP sprite info, VSRAM | 64 x 35, 64 x 11 | 2 |
+| VDP sprite cache, CRAM, sprite visibility | 4 lanes of 128, 64 x 9, 64 x 7 | 3 (6 RAMB18) |
+| FX68K microcode (the nanocode ROM went to LUTs) | 1024 x 17 | 0.5 |
+| YM2612 sine and exponent tables (`jt12`) | 256 x 12, 256 x 10 | 1 |
+| SH-2 caches, 2 CPUs (`CACHE_RAM`) | 2 x 4 x 1K x 8 | 4 |
+| 32X SH-2 BIOS (`SHROM`, loaded by patch 0011) | 2K x 16 | 1 |
+| 32X 68K BIOS (`MDROM`), palette (`VDPPAL`) | 128 x 16, 256 x 16 | 1 |
+| SH-2 cache tags, LRU, register files, 32X VDP and PWM FIFOs, SDRAM line buffer | small | 0 (LUTRAM, registers) |
+| 32X framebuffers, cart ROM, 32X SDRAM, cart save memory | external | 0 (SRAM, SDRAM) |
+| **Core** | | **46.5** |
+
+The VDP's small memories (sprite info, VSRAM, sprite cache, CRAM, visibility) take 5 RAMB36 and are
+almost empty. Each has a single write port, so they could move to LUTRAM; not tried.
+
+Framework memories:
 
 | Memory | 15-bit color | 12-bit color |
 |---|---|---|
-| 2 framebuffers, 320 x 224 = 71,680 entries each, `ram_decomp power` | 2 x 35 (2K x 18 cascades) | 2 x 35 if decomposed the same way; 2 x 27 if Vivado splits 9 + 3 bits (4K x 9 and 8K x 4) |
-| Overlay, 360 x 240 x 2 bits | 5.5-6 | 5.5-6 |
-| SPI XpmFifoAsync, 2 x 512 deep | 1 | 1 |
-| **Framework** | **about 77** | **61-77** |
+| 2 framebuffers, 320 x 224 = 71,680 entries each | 2 x 35 | 2 x 26.5 |
+| Overlay, 360 x 240 x 2 bits | 5.5 | 5.5 |
+| 2 SPI FIFOs (`XpmFifoAsync`) | 1 | 1 |
+| **Framework** | **76.5** | **59.5** |
 
-| Total | 15-bit | 12-bit |
-|---|---|---|
-| Core + framework | about 119-124 of 135 | about 103-124 of 135 |
+### Logic (measured, routed out of context)
 
-So the estimate fits at 15-bit color with about 11-16 RAMB36 to spare, which is why this study
-continued instead of stopping. The Gamebub-MegaDrive-Core result (92 RAMB36 + 14 RAMB18 with
-openXC7, 12-bit color, the same Genesis memories in block RAM) agrees with the 12-bit row. If the
-real number comes out tight, the largest single saving is the 64 KB 68000 work RAM (16 RAMB36):
-the MD core's `md_sram_64k` shows it can live in the SRAM, which here has room above the save area
-but shares bandwidth with the framebuffers.
+| Block | LUT | FF | RAMB36 | RAMB18 | DSP |
+|---|---|---|---|---|---|
+| **`s32x_system`** | **24,860** (39%) | **16,204** (13%) | **37** | **19** | **32** (13%) |
+| `S32X` | 14,243 | 7,832 | 1 | 10 | 14 |
+| - `MSH` (master SH-2) | 6,559 | 3,406 | 0 | 4 | 7 |
+| - `SSH` (slave SH-2) | 6,825 | 3,401 | 0 | 4 | 7 |
+| - `s32x_if` | 510 | 744 | 1 | 1 | 0 |
+| - `S32X_VDP` | 247 | 264 | 0 | 1 | 0 |
+| `gen` (Genesis) | 9,976 | 7,007 | 36 | 9 | 18 |
+| - `M68K` | 3,213 | 1,472 | 0 | 1 | 0 |
+| - `fm` (YM2612) | 1,728 | 1,237 | 0 | 2 | 0 |
+| - `vdp` | 1,529 | 1,344 | 2 | 6 | 0 |
+| - `Z80` | 1,489 | 355 | 0 | 0 | 0 |
+| `cart` | 110 | 115 | 0 | 0 | 0 |
+| `s32x_sdram_front` | 110 | 222 | 0 | 0 | 0 |
+| `sdram` | 167 | 650 | 0 | 0 | 0 |
+| `fb_sram` | 51 | 193 | 0 | 0 | 0 |
 
-### LUT, FF, DSP and timing
+The framework top adds about 2,700 LUTs without the demo core.
 
-Not measured (no Vivado). For scale: the Pocket build of the same graph is about 17.0k of 18.48k
-Cyclone V ALMs with the area trims this port does not apply. `synth/synth_s32x.tcl` writes
-`util.rpt`, `util_hier.rpt` (hierarchy depth 4: gen, S32X, SH-2s, VDPs, sdram, fb_sram),
-`ram.rpt`, `timing.rpt` (worst setup and hold for clk_sys at 18.624 ns and clk_ram at 9.312 ns)
-and `clock_interaction.rpt`. Set `S32X_IMPL=1` for post-route timing of the OOC netlist.
+### Timing (measured, out of context)
+
+Worst slack in ns, all constraints met:
+
+| Clock | Synthesis: setup | hold | Routed: setup | hold |
+|---|---|---|---|---|
+| clk_sys, 53.693 MHz (18.624 ns) | 2.195 | 0.172 | 0.456 | 0.038 |
+| clk_ram, 107.386 MHz (9.312 ns) | 3.518 | 0.207 | 2.735 | 0.098 |
+| clk_sys to clk_ram | 3.018 | 0.244 | 1.033 | 0.240 |
+| clk_ram to clk_sys | 2.869 | 0.295 | 1.404 | 0.155 |
+
+**These numbers leave out the paths through 216 latches.** Four `always_comb` cases in each SH-2's
+`SH_core.sv` (`temp`, `SCR_VAL`, `MA_ADDR`, `MA_WD`) cover only the enum's named values, so Vivado
+infers latches gated by pipeline registers, not a clock, and does not time through them. `SH_pkg.sv`
+never produces the missing values. A measurement copy with the last named value of each case made
+the `default` has no latches, so every path is timed: clk_sys setup is 1.355 ns after synthesis and
+**0.851 ns routed** (clk_ram 2.809, clk_sys to clk_ram 0.907), with the same block RAM. So the untimed
+paths hide no violation, but each build would have to be trusted on that point (section 5).
 
 ## 2. Simulation
 
-| Bench | Vendored, before changes (Questa) | Game Bub version |
+All four benches pass in Questa Altera Starter 2025.2, on the vendored Pocket sources before any
+change (commit 22c10e0) and on the Game Bub versions:
+
+| Bench | Vendored (Pocket) | Game Bub |
 |---|---|---|
-| `sim/fb_sram` | not run (no Questa) | Verilator: PASS |
-| `sim/vdp` (differential, upstream VDP + fb_sram) | not run (no Questa) | not run: builds under Verilator, but the upstream VDP's register bus never acknowledges there (below) |
-| `sim/sdram` | not run (no Questa) | not run: Verilator does not model the bench's tristate bus |
-| `sim/sdram_front` | not run (no Questa) | not run: same |
+| `sim/fb_sram` | PASS | PASS |
+| `sim/sdram` | PASS, 2 passes, 0 model errors | the same |
+| `sim/sdram_front` | PASS, 71,810 read and 12,184 write beats, read miss 14.3 MCLK average, 82.0 worst | the same |
+| `sim/vdp` (differential, upstream VDP + fb_sram) | PASS, 6 frames, 0 pixel mismatches | PASS, 6 frames, 0 pixel mismatches |
 
-Other benches: `sim/system` (and `sim/regress`, which runs it) now drives the Game Bub ports, with
-the SRAM model and the Pocket's `s32x_save_ram.sv` as the cart save memory; it needs Questa, the
-BIOS dumps and test ROMs, and has not been run here. `sim/save_ram` is unchanged. `sim/memtest` is
-removed with the Pocket's memory self-test it covered.
+The last three did not compile with the Pocket's `sim/run.sh` as it was: Questa 2025.2 rejects
+upstream's implicitly static variables (vlog-2244, a suppressible error). The vendored runs passed the
+flag through `VLOG_DEFS`, with no file changed; `sim/run.sh` now has it, as `sim/system/run.sh`
+already did.
 
-`sim/vdp` under Verilator: `VDP.sv` declares initialized variables inside its register `always`
-block (`bit [2:0] ACCESS_WAIT = 0;`), which SystemVerilog makes static and Verilator 5.032 does
-not, so every bench bus access times out. It is a simulator gap, not an fb_sram result: the
-differential VDP check is still owed to Questa.
+`fb_sram`, worst latency from request to captured data, in MCLK:
 
-The vendored benches were tried under Verilator at commit 22c10e0 too; they do not build there
-(registered `'Z` buses, a Verilator internal error on `break` in `do/while`). Those are Verilator
-limits, not bench failures, so the brief's "stop if a vendored sim fails" did not trigger, but the
-baseline is unconfirmed until Questa runs.
+| Path | Deadline | Pocket version, Questa | Game Bub, Questa | Game Bub, Verilator |
+|---|---|---|---|---|
+| SH-2 read | 6 | 4.25 | 3.25 | 3.25 |
+| Display read | 8 | 6.25 | 4.25 | 4.25 |
 
-`sim/fb_sram` with the Game Bub SRAM model (`sim/common/gb_sram_model.sv`: 10 ns access, board
-delays, and checks for every write-pulse, setup, hold, turnaround and bus-contention rule): 37 ms
-of random SH-2 traffic, 229,420 display reads, 33,533 SH-2 reads, 100,596 FIFO writes, 118,306
-fill writes, 95 swaps, no data or timing errors. Worst latency, request to captured data:
+Other benches: `sim/system` (and `sim/regress`, which runs it) drives the Game Bub ports, with the SRAM
+model and the Pocket's `s32x_save_ram.sv` as the cart save memory; it needs the BIOS dumps and test
+ROMs, and has not been run here. `sim/save_ram` is unchanged. `sim/memtest` is removed with the
+Pocket's memory self-test it covered.
 
-| Path | Worst | Deadline |
-|---|---|---|
-| SH-2 read | 3.25 MCLK | 6 MCLK |
-| Display read | 4.25 MCLK | 8 MCLK |
+Verilator stays a smoke test for `fb_sram` only: it does not keep `VDP.sv`'s initialized variables
+static, so `sim/vdp` never gets a bus acknowledge there, and it does not build the sdram benches'
+tristate buses.
+
+The Game Bub SRAM model (`sim/common/gb_sram_model.sv`) has 10 ns access and board delays, and checks
+every write-pulse, setup, hold, turnaround and bus-contention rule over 37 ms of random traffic.
 
 The arbitration is the Pocket's (SH-2 read, then display read, then writes; only an SH-2 read may
 abort a display read); only the pin layer changed (section 3).
@@ -152,19 +193,17 @@ Bub counterparts, following the MD core's shell (`chisel/src/megadrive/HandheldM
 
 ## 5. Open risks
 
-- **No Vivado result yet.** Everything in section 1 is an estimate; Vivado may infer some small
-  memories differently (the `dpram_dif` RAMs have no `ram_style`, and constant-tied write ports
-  must fold away for them to become LUTRAM or simple dual port).
-- **Vendored baseline unconfirmed.** The Questa runs of the four vendored benches are pending.
-- **Timing at 107 MHz.** The Pocket met it on Cyclone V with location constraints; Vivado on a -1
-  Artix-7 is untested. `fb_sram`'s IOB registers and ODDR help the SRAM pins; the SDRAM pins need
-  their own IOB packing in M2.
-- **Use before declaration.** Several upstream files (`CACHE.sv`, `sdram.sv`, `VDP.sv`) use names
-  before declaring them. Quartus accepts it; Vivado warns (Synth 8-6901) and is expected to accept
-  it, but the first Vivado run must confirm.
-- **Initialized variables inside `always` blocks** (`VDP.sv`, `32X.sv`, `gen.sv`, `sdram.sv`): static with a
-  power-up value in Quartus. Verilator gets this wrong (section 2); check in the first Vivado run that
-  they become registers with that initial value, not logic re-initialized every cycle.
+- **SH-2 latches.** The paths through them are untimed (section 1). Giving the four cases in `SH_core.sv`
+  a `default` would close the gap; it is an inference fix for values that never occur, but it touches
+  the SH-2, so it waits for the owner's decision.
+- **Out-of-context numbers.** Block RAM is the sum of two separate builds, and routed timing has no I/O,
+  clock tree or framework around it. With 12 RAMB36 free and 0.46 ns routed slack, the integrated M2
+  build has to confirm both.
+- **SDRAM and SRAM pins.** Their timing is excluded here. `fb_sram`'s IOB registers and ODDR help the
+  SRAM pins; the SDRAM pins need their own IOB packing in M2.
+- **Vivado accepts what Quartus did.** Use before declaration (`CACHE.sv`, `sdram.sv`, `VDP.sv`) and
+  initialized variables inside `always` blocks synthesize with warnings only (Synth 8-6901, 8-10180).
+  That the latter power up with their initial values is not checked in the netlist.
 - **`dpram_dif` lane order** follows Altera's documented mapping but is not yet compared against
   Intel's simulation model.
 - **SRAM bandwidth for saves.** Cart SRAM accesses must share the SRAM with the framebuffers
