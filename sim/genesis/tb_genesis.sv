@@ -131,6 +131,7 @@ initial begin
 	cmd(32'h102); wait_status(3); cmd(32'h100); cmd(32'h200, 1); wait_status(4);
 	wait (frames >= frames_max); @(posedge clk);
 	$display("%0d frames, last one %0d pixels, center color %04h", frames, px_frame, fb[112*320 + 160]);
+	`CHECK(dut.host.rom_bad === ($test$plusargs("corrupt") ? 1'b1 : 1'b0), "ROM check result")
 	`CHECK(px_frame == 71680 && outside == 0, "320 x 224 pixels in the frame")
 	if ($value$plusargs("want=%h", want)) begin
 		foreach (fb[i]) if (fb[i] !== 15'(want)) bad++;

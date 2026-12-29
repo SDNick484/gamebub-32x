@@ -97,6 +97,23 @@ Framework memories:
 
 The framework top adds about 2,700 LUTs without the demo core.
 
+### Genesis-only build in the shell (measured, routed)
+
+`synth/build_bitstream.py genesis`, the whole rev 4 top: 13,308 LUT (21%), 10,034 FF (8%), 111 RAMB36 +
+12 RAMB18 (117 of 135), 18 DSP. Worst slack in ns, all constraints met:
+
+| Clock or pins | Setup | Hold |
+|---|---|---|
+| clk_sys, 53.693 MHz | 1.327 | 0.024 |
+| clk_ram, 107.386 MHz (with the SDRAM read pins) | 0.877 | 0.029 |
+| SPI, 168.75 MHz | 0.704 | 0.018 |
+| Display, 29.53 MHz | 14.667 | 0.122 |
+| HDMI pixel clock, 27 MHz | 17.792 | 0.087 |
+| Board clock, 50 MHz | 11.935 | 0.131 |
+| SDRAM pins out: registers in the I/O cells | 3.5 | 1.5 |
+| SDRAM pins out: data direction, a fabric register | 0.347 | 1.823 |
+| SDRAM pins in | 0.877 | 0.939 |
+
 ### Timing (measured, out of context)
 
 Worst slack in ns, all constraints met:
@@ -202,8 +219,9 @@ abort a display read); only the pin layer changed (section 3).
 | `0xF0000000` | command buffer |
 
 After the ROM is loaded the shell reads it back from the SDRAM and compares a position-dependent sum; the
-console starts only when it matches, and the screen is solid red when it doesn't. So SDRAM trouble shows
-as such, not as a crashing game.
+console starts only when it matches, and the screen is solid red when it doesn't. A gross SDRAM fault
+therefore shows as red. A pass doesn't rule out marginal timing: the check reads the ROM once, through the
+loader's port, and a game reads for hours through another.
 
 Things to know:
 

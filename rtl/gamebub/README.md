@@ -8,7 +8,7 @@ and instantiates `gb_s32x_shell`; the define `GENESIS_ONLY` leaves the 32X out.
 | File | What it does | Bench |
 |---|---|---|
 | `gb_s32x_shell.sv` | top: connects the parts below to `s32x_system`, SDRAM power-up wait, unused ports tied off | `sim/genesis` |
-| `gb_clocks.sv` | one MMCM for all clocks, with the SDRAM pin clock's phase | `sim/genesis` |
+| `gb_clocks.sv` | one MMCM for all clocks, with the SDRAM pin clock's phase | `sim/genesis` (not the display and SPI clocks: Vivado's timing report shows their periods) |
 | `gb_host.sv` | HostV0: commands, settings, ROM loader, and the ROM read-back check (red screen when it fails) | `sim/gb_host` |
 | `gb_video.sv` | VideoV0: 320 x 224 at 15 bits, 256-wide modes centered | `sim/gb_video` |
 | `gb_input.sv` | InputExtendedV0: 3- and 6-button pads, two layouts | `sim/gb_input` |

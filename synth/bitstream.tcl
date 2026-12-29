@@ -64,18 +64,27 @@ proc slack {args} {
     if {![llength $p]} { return "none" }
     return [get_property SLACK [lindex $p 0]]
 }
+# The same for paths that must exist: no path means that a constraint is missing
+proc pin_slack {args} {
+    set s [slack {*}$args]
+    if {$s eq "none"} { error "No timed path for: $args" }
+    return $s
+}
 foreach c [get_clocks] {
     puts "RESULT clock $c: period [get_property PERIOD $c], setup [slack -to $c -delay_type max], hold [slack -to $c -delay_type min]"
 }
-puts "RESULT SDRAM pins out: setup [slack -to [get_ports sdram_*] -delay_type max], hold [slack -to [get_ports sdram_*] -delay_type min]"
+foreach p [get_ports {sdram_ras_n sdram_cas_n sdram_we_n sdram_ldqm sdram_udqm sdram_bs[*] sdram_a[*] sdram_dq[*]}] { pin_slack -to $p }
+foreach p [get_ports {sdram_dq[*]}] { pin_slack -from $p }
+puts "RESULT SDRAM pins out: setup [pin_slack -to [get_ports sdram_*] -delay_type max], hold [pin_slack -to [get_ports sdram_*] -delay_type min]"
 set oe [cells "*/s32x_system/sdram/sdram_dq_oe_reg*"]
-puts "RESULT SDRAM data direction (the one output that is a fabric register): setup [slack -from $oe -to [get_ports sdram_dq*] -delay_type max], hold [slack -from $oe -to [get_ports sdram_dq*] -delay_type min]"
-puts "RESULT SDRAM pins in: setup [slack -from [get_ports sdram_dq*] -delay_type max], hold [slack -from [get_ports sdram_dq*] -delay_type min]"
+puts "RESULT SDRAM data direction (the one output that is a fabric register): setup [pin_slack -from $oe -to [get_ports sdram_dq*] -delay_type max], hold [pin_slack -from $oe -to [get_ports sdram_dq*] -delay_type min]"
+puts "RESULT SDRAM pins in: setup [pin_slack -from [get_ports sdram_dq*] -delay_type max], hold [pin_slack -from [get_ports sdram_dq*] -delay_type min]"
 
 # The SDRAM's pin registers must be in the I/O cells, or the pin timing changes with every build.
 # (The data direction is one fabric register; its paths are timed like the others.)
 set loose {}
-foreach r {SDRAM_A SDRAM_DQML SDRAM_DQMH SDRAM_BA SDRAM_nWE SDRAM_nRAS SDRAM_nCAS sdram_dq_d dq_i} {
+foreach {r count} {SDRAM_A 13 SDRAM_DQML 1 SDRAM_DQMH 1 SDRAM_BA 2 SDRAM_nWE 1 SDRAM_nRAS 1 SDRAM_nCAS 1 sdram_dq_d 16 dq_i 16} {
+    need "SDRAM pin register $r" [cells "*/s32x_system/sdram/${r}_reg*"] $count
     foreach c [cells "*/s32x_system/sdram/${r}_reg*"] {
         if {![string match "*LOGIC*" [get_property LOC $c]]} { lappend loose "$c ([get_property LOC $c])" }
     }
@@ -87,4 +96,6 @@ set wns [slack -delay_type max]
 set whs [slack -delay_type min]
 puts "RESULT worst setup $wns, worst hold $whs"
 if {$wns < 0 || $whs < 0} { error "Timing not met: setup $wns, hold $whs" }
+# Also covers what the slacks above don't: pulse widths
+if {![string match "*All user specified timing constraints are met.*" [report_timing_summary -no_header -return_string]]} { error "Timing not met: see timing.rpt" }
 write_bitstream -force core.bit

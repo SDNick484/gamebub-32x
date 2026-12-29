@@ -2,7 +2,7 @@
 """Build padtest.bin: a minimal Genesis program (hand-assembled 68K, our own code) that reads pad 1
 the way 6-button games do, every ~3 ms, and shows the result as the screen's backdrop color:
   gray   no 6-button pad detected (3-button mode)
-  black  6-button pad detected, X/Y/Z/Mode released
+  teal   6-button pad detected, X/Y/Z/Mode released (not black, which is also what a dead core shows)
   red / green / blue   X / Y / Z held (colors add up)
   white  Mode held
 Runs on the Pocket like any .md/.bin, and in sim/system (+pad6 +joy1=<hex>)."""
@@ -42,8 +42,12 @@ for bit, color, nxt in ((2, 0x000E, 'y'), (1, 0x00E0, 'z'), (0, 0x0E00, 'm')):
     w(0x0040, color)                   # ori.w  #color,d0
     label(nxt)
 w(0x0804, 0x0003)                      # btst   #3,d4          Mode
-bne_s('setc')
+bne_s('idle')
 w(0x303C, 0x0EEE)                      # move.w #$0EEE,d0      white
+label('idle')
+w(0x4A40)                              # tst.w  d0
+bne_s('setc')
+w(0x303C, 0x0660)                      # move.w #$0660,d0      teal: nothing held
 label('setc')
 w(0x237C, 0xC000, 0x0000, 0x0004)      # move.l #$C0000000,4(a1)   CRAM write, entry 0
 w(0x3280)                              # move.w d0,(a1)

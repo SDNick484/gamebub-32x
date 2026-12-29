@@ -41,7 +41,7 @@ fi
 # name, extra plusargs, expected color (5 bits each of R, G, B; the console's levels 6 and E give
 # 0E and 1F, see color_lut in s32x_system.sv)
 rom="+rom=../padtest.bin"
-run_case none       $rom +want=0 &
+run_case none       $rom +want=01CE &
 run_case x          $rom +btn=l1 +want=7C00 &
 run_case y          $rom +btn=x +want=03E0 &
 run_case z          $rom +btn=r1 +want=001F &
