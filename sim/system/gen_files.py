@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
-"""Emit the source list for sim/system from ap_core.qsf (expanding .qip files), so the full-system
-simulation compiles exactly what Quartus compiles. sdram.sv is replaced by the sim-only hoisted
-copy (see sim/sdram/prep.sh). Output lines: '<vlog|vcom> <path>' relative to the repo root."""
+"""Emit the source list for sim/system from sim/system/sources.txt (expanding .qip files), the same
+file set the Pocket's ap_core.qsf compiled. sdram.sv is replaced by the sim-only hoisted copy (see
+sim/sdram/prep.sh). Output lines: '<vlog|vcom> <path>' relative to the repo root."""
 import os, re, sys
 from pathlib import Path
 
 repo = Path(__file__).resolve().parents[2]
-fpga = repo / "src/fpga"
 files = []
 
 def add(path: Path):
@@ -18,15 +17,10 @@ def add(path: Path):
                              path.read_text()):
             add((path.parent / m.group(2)).resolve())
 
-for line in (fpga / "ap_core.qsf").read_text().splitlines():
-    m = re.match(r'set_global_assignment -name (VERILOG|SYSTEMVERILOG|VHDL|QIP)_FILE (\S+)', line)
-    if not m:
-        continue
-    p = fpga / m.group(2)
-    if 'apf/' in m.group(2) or 'agg23/' in m.group(2) or 'core/pll/' in m.group(2) or \
-       m.group(2) in ('core/core_top.v', 'core/core_bridge_cmd.v', 'core/pll_core.v'):
-        continue   # APF glue, loader/I2S and PLL live in core_top, outside the system bench
-    add(p)
+for line in (repo / "sim/system/sources.txt").read_text().splitlines():
+    m = re.match(r'(VERILOG|SYSTEMVERILOG|VHDL|QIP)\s+(\S+)', line)
+    if m:
+        add(repo / m.group(2))
 
 # Quartus accepts direct instantiation written as 'label : work.entity'; strict VHDL needs
 # 'label : entity work.entity'. Such files get a fixed sim-only copy in build/sim/vhdl/.
@@ -57,11 +51,8 @@ FIXUPS = {
                  ('\twire  [5:0] LRU_WRADDR = CACHE_WR_ADDR[9:4];', '\tassign LRU_WRADDR = CACHE_WR_ADDR[9:4];'),
                  ('\twire        LRU_WE = ', '\tassign LRU_WE = '),
                  ('\tbit  [5:0] LRU_A_Q,LRU_B_Q;\n\tCACHE_LRU lru_a(', '\tCACHE_LRU lru_a(')],
-    # SH_core.sv has a bare `elsif (no macro name) before the non-DEBUG REGS_RAN assignment. Quartus
-    # treats it as `else; Questa takes the next token ('assign') as the macro name and drops the line,
-    # leaving the register file's read address A undriven (every Rn operand then reads the wrong
-    # register: the master SH-2 went off the rails in its BIOS at 56.8 ms).
-    'SH_core.sv': [('`elsif\n', '`else\n')],
+    # (SH_core.sv's bare `elsif, which Questa reads as a macro name and so drops the non-DEBUG
+    # REGS_RAN assignment, is fixed at the source by patch 0013 for Vivado's sake.)
     'vdp_mem.v': [('\t\t.q_b(q_b)\n\t);\n\nendmodule\n\nmodule vdp_obj_visinfo',
                    '\t\t.q_b(q_b[10:0])\n\t);\n\tassign q_b[21:11] = 11\'d0;\n\nendmodule\n\nmodule vdp_obj_visinfo')],
 }
@@ -95,7 +86,7 @@ for kind, p in files:
         # Third-party Verilog: sim-only copy with upstream's `define SIM removed (so the
         # synthesized branch is what gets simulated), preprocessed, then use-before-declaration
         # hoisted.
-        out = repo / 'build/sim/hoisted' / p.relative_to(repo / 'src/fpga/core/rtl')
+        out = repo / 'build/sim/hoisted' / p.relative_to(repo / 'rtl')
         out.parent.mkdir(parents=True, exist_ok=True)
         nosim = out.with_suffix(out.suffix + '.src')
         src_text = p.read_text(errors='replace').replace('\r\n', '\n')
@@ -105,13 +96,27 @@ for kind, p in files:
         import subprocess, os
         # Preprocess first (ifdef branches may declare the same names), then hoist.
         pre = out.with_suffix(out.suffix + '.pre')
-        q = os.environ.get('QUESTA_BIN', os.path.expanduser('~/altera_lite/25.1std/questa_fse/bin'))
+        q = os.environ.get('QUESTA_BIN', '')     # set by sim/common/questa_env.sh or the container
         # vlog -E writes the preprocessed file and then also compiles it, which can fail on the
         # very forward references we are fixing: only the preprocessed output matters.
         if pre.exists():
             pre.unlink()
-        subprocess.run([q + '/vlog', '-sv', '-quiet', '-E', str(pre), str(p_src)],
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, cwd=str(out.parent))
+        if q and os.path.exists(q + '/vlog'):
+            subprocess.run([q + '/vlog', '-sv', '-quiet', '-E', str(pre), str(p_src)],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, cwd=str(out.parent))
+        else:
+            # No Questa (e.g. the Verilator smoke runs): Verilator's preprocessor, no line markers.
+            # translate_off regions go first, as in Vivado: Verilator rejects what some hold (the
+            # tri0/tri1 redeclarations of megafunction wrapper inputs).
+            vl_src = out.with_suffix(out.suffix + '.vl')
+            vl_src.write_text(re.sub(
+                r'//\s*(synopsys|synthesis|pragma)\s+translate_off.*?//\s*(synopsys|synthesis|pragma)\s+translate_on[^\n]*',
+                lambda m: '\n' * m.group(0).count('\n'), p_src.read_text(), flags=re.S))
+            with open(pre, 'w') as fo:
+                subprocess.run(['verilator', '-E', '-P', str(vl_src)], stdout=fo,
+                               stderr=subprocess.DEVNULL, cwd=str(out.parent))
+            if pre.stat().st_size == 0:
+                pre.unlink()
         if not pre.exists():
             sys.exit(f"preprocessing failed: {p}")
         if p.name in NO_HOIST:

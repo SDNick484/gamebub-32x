@@ -2,13 +2,12 @@
 # Run a Questa (Intel FPGA Starter Edition) testbench.
 # Usage: [VLOG_DEFS=+define+X=1] sim/run.sh <bench>     e.g. sim/run.sh fb_sram
 # Each bench is sim/<bench>/ with a files.f (paths relative to the repo root) and tb_<bench>.sv.
-# Needs the free Questa license: SALT_LICENSE_SERVER defaults to ~/.altera.quartus/questa_lic.dat.
+# Needs the free Questa license. sim/common/questa_env.sh finds Questa and the license.
 set -euo pipefail
 
 bench=${1:?usage: sim/run.sh <bench>}
 repo=$(cd "$(dirname "$0")/.." && pwd)
-QUESTA_BIN=${QUESTA_BIN:-$HOME/altera_lite/25.1std/questa_fse/bin}
-export SALT_LICENSE_SERVER=${SALT_LICENSE_SERVER:-$HOME/.altera.quartus/questa_lic.dat}
+source "$repo/sim/common/questa_env.sh"
 
 # Optional per-bench preparation step
 if [ -x "$repo/sim/$bench/prep.sh" ]; then "$repo/sim/$bench/prep.sh"; fi
@@ -24,6 +23,8 @@ libs=(-L "$QUESTA_BIN/../intel/verilog/altera_mf")
 if [ -f "$repo/sim/$bench/libs.txt" ]; then
     for l in $(sed -e 's/#.*//' "$repo/sim/$bench/libs.txt"); do libs+=(-L "$QUESTA_BIN/../intel/verilog/$l"); done
 fi
-"$QUESTA_BIN/vlog" -sv -quiet "${libs[@]}" ${VLOG_DEFS:-} $files "$repo/sim/$bench/tb_$bench.sv"
+# 2244: upstream's initialized variables in always blocks are implicitly static, as Quartus builds
+# them; Questa 2025.2 makes that an error unless told otherwise (sim/system/run.sh does the same).
+"$QUESTA_BIN/vlog" -sv -quiet -suppress 2244 "${libs[@]}" ${VLOG_DEFS:-} $files "$repo/sim/$bench/tb_$bench.sv"
 "$QUESTA_BIN/vsim" -c -quiet "${libs[@]}" ${VSIM_ARGS:-} "tb_$bench" -do "run -all; quit -f" | tee sim.log | grep -vE "^# (Loading|//)"
 grep -q "^# PASS" sim.log

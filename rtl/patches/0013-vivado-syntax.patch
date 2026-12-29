@@ -1,0 +1,206 @@
+Vivado syntax fixes (Game Bub port). No functional change under Quartus.
+
+- SH_core.sv: a bare `elsif (no macro) is read as `else by Quartus, but a
+  strict preprocessor drops the non-DEBUG REGS_RAN assignment. Use `else.
+- DMAC.sv: per-element assigns instead of an unpacked net array declared
+  with an initializer (Florin's gamebub-saturn fix, GPL-3.0-or-later).
+- teamplayer.sv: the same rewrite for its pad arrays.
+- EEPROM_24CXX.sv: dbg_last_state is assigned procedurally, so it must be
+  an output reg.
+- sdram.sv: an inout port must be a net; drive SDRAM_DQ from a data and an
+  output-enable register (the same cycle timing as the registered 'Z).
+
+diff --git a/rtl/GEN/teamplayer.sv b/rtl/GEN/teamplayer.sv
+index 919a433..20b6041 100644
+--- a/rtl/GEN/teamplayer.sv
++++ b/rtl/GEN/teamplayer.sv
+@@ -118,19 +118,66 @@ module teamplayer
+ 	output reg       DTACK_N
+ );
+ 
+-wire [3:0] pad1qp_i[3] = '{{P1_RIGHT,P1_LEFT,P1_DOWN,P1_UP}, {P1_START,P1_A,P1_B,P1_C}, {P1_MODE,P1_X,P1_Y,P1_Z}};
+-wire [3:0] pad2qp_i[3] = '{{P2_RIGHT,P2_LEFT,P2_DOWN,P2_UP}, {P2_START,P2_A,P2_B,P2_C}, {P2_MODE,P2_X,P2_Y,P2_Z}};
+-wire [3:0] pad3qp_i[3] = '{{P3_RIGHT,P3_LEFT,P3_DOWN,P3_UP}, {P3_START,P3_A,P3_B,P3_C}, {P3_MODE,P3_X,P3_Y,P3_Z}};
+-wire [3:0] pad4qp_i[3] = '{{P4_RIGHT,P4_LEFT,P4_DOWN,P4_UP}, {P4_START,P4_A,P4_B,P4_C}, {P4_MODE,P4_X,P4_Y,P4_Z}};
+-wire [3:0] pad5qp_i[3] = '{{P5_RIGHT,P5_LEFT,P5_DOWN,P5_UP}, {P5_START,P5_A,P5_B,P5_C}, {P5_MODE,P5_X,P5_Y,P5_Z}};
+-
+-wire [3:0] pad1qp[3] = PORT ? pad2qp_i : pad1qp_i;
+-wire [3:0] pad2qp[3] = PORT ? pad3qp_i : pad2qp_i;
+-wire [3:0] pad3qp[3] = PORT ? pad4qp_i : pad3qp_i;
+-wire [3:0] pad4qp[3] = PORT ? pad5qp_i : pad4qp_i;
+-
+-wire [3:0] pad_3btn[8]  = '{pad1qp[0],pad1qp[1],pad2qp[0],pad2qp[1],pad3qp[0],pad3qp[1],pad4qp[0],pad4qp[1]};
+-wire [3:0] pad_6btn[12] = '{pad1qp[0],pad1qp[1],pad1qp[2],pad2qp[0],pad2qp[1],pad2qp[2],pad3qp[0],pad3qp[1],pad3qp[2],pad4qp[0],pad4qp[1],pad4qp[2]};
++wire [3:0] pad1qp_i[3];
++assign pad1qp_i[0] = {P1_RIGHT,P1_LEFT,P1_DOWN,P1_UP};
++assign pad1qp_i[1] = {P1_START,P1_A,P1_B,P1_C};
++assign pad1qp_i[2] = {P1_MODE,P1_X,P1_Y,P1_Z};
++wire [3:0] pad2qp_i[3];
++assign pad2qp_i[0] = {P2_RIGHT,P2_LEFT,P2_DOWN,P2_UP};
++assign pad2qp_i[1] = {P2_START,P2_A,P2_B,P2_C};
++assign pad2qp_i[2] = {P2_MODE,P2_X,P2_Y,P2_Z};
++wire [3:0] pad3qp_i[3];
++assign pad3qp_i[0] = {P3_RIGHT,P3_LEFT,P3_DOWN,P3_UP};
++assign pad3qp_i[1] = {P3_START,P3_A,P3_B,P3_C};
++assign pad3qp_i[2] = {P3_MODE,P3_X,P3_Y,P3_Z};
++wire [3:0] pad4qp_i[3];
++assign pad4qp_i[0] = {P4_RIGHT,P4_LEFT,P4_DOWN,P4_UP};
++assign pad4qp_i[1] = {P4_START,P4_A,P4_B,P4_C};
++assign pad4qp_i[2] = {P4_MODE,P4_X,P4_Y,P4_Z};
++wire [3:0] pad5qp_i[3];
++assign pad5qp_i[0] = {P5_RIGHT,P5_LEFT,P5_DOWN,P5_UP};
++assign pad5qp_i[1] = {P5_START,P5_A,P5_B,P5_C};
++assign pad5qp_i[2] = {P5_MODE,P5_X,P5_Y,P5_Z};
++
++wire [3:0] pad1qp[3];
++assign pad1qp[0] = PORT ? pad2qp_i[0] : pad1qp_i[0];
++assign pad1qp[1] = PORT ? pad2qp_i[1] : pad1qp_i[1];
++assign pad1qp[2] = PORT ? pad2qp_i[2] : pad1qp_i[2];
++wire [3:0] pad2qp[3];
++assign pad2qp[0] = PORT ? pad3qp_i[0] : pad2qp_i[0];
++assign pad2qp[1] = PORT ? pad3qp_i[1] : pad2qp_i[1];
++assign pad2qp[2] = PORT ? pad3qp_i[2] : pad2qp_i[2];
++wire [3:0] pad3qp[3];
++assign pad3qp[0] = PORT ? pad4qp_i[0] : pad3qp_i[0];
++assign pad3qp[1] = PORT ? pad4qp_i[1] : pad3qp_i[1];
++assign pad3qp[2] = PORT ? pad4qp_i[2] : pad3qp_i[2];
++wire [3:0] pad4qp[3];
++assign pad4qp[0] = PORT ? pad5qp_i[0] : pad4qp_i[0];
++assign pad4qp[1] = PORT ? pad5qp_i[1] : pad4qp_i[1];
++assign pad4qp[2] = PORT ? pad5qp_i[2] : pad4qp_i[2];
++
++wire [3:0] pad_3btn[8];
++assign pad_3btn[0] = pad1qp[0];
++assign pad_3btn[1] = pad1qp[1];
++assign pad_3btn[2] = pad2qp[0];
++assign pad_3btn[3] = pad2qp[1];
++assign pad_3btn[4] = pad3qp[0];
++assign pad_3btn[5] = pad3qp[1];
++assign pad_3btn[6] = pad4qp[0];
++assign pad_3btn[7] = pad4qp[1];
++wire [3:0] pad_6btn[12];
++assign pad_6btn[0] = pad1qp[0];
++assign pad_6btn[1] = pad1qp[1];
++assign pad_6btn[2] = pad1qp[2];
++assign pad_6btn[3] = pad2qp[0];
++assign pad_6btn[4] = pad2qp[1];
++assign pad_6btn[5] = pad2qp[2];
++assign pad_6btn[6] = pad3qp[0];
++assign pad_6btn[7] = pad3qp[1];
++assign pad_6btn[8] = pad3qp[2];
++assign pad_6btn[9] = pad4qp[0];
++assign pad_6btn[10] = pad4qp[1];
++assign pad_6btn[11] = pad4qp[2];
+ 
+ reg  [7:0] DAT;
+ reg  [7:0] CTL;
+diff --git a/rtl/SH/SH7604/DMAC.sv b/rtl/SH/SH7604/DMAC.sv
+index 2a0af80..423f63d 100644
+--- a/rtl/SH/SH7604/DMAC.sv
++++ b/rtl/SH/SH7604/DMAC.sv
+@@ -80,8 +80,12 @@ module SH7604_DMAC (
+ 	wire REG1_SEL = (IBUS_A == 32'hFFFFFE71 && IBUS_A == 32'hFFFFFE72);
+ 	wire REG2_SEL = (IBUS_A >= 32'hFFFFFF80 && IBUS_A <= 32'hFFFFFFB3);
+ 
+-	wire CH_EN[2] = '{DMAOR.DME & CHCR[0].DE, DMAOR.DME & CHCR[1].DE};
+-	wire CH_AVAIL[2] = '{~CHCR[0].TE & ~DMAOR.NMIF & ~DMAOR.AE, ~CHCR[1].TE & ~DMAOR.NMIF & ~DMAOR.AE};
++	wire CH_EN[2];
++	assign CH_EN[0] = DMAOR.DME & CHCR[0].DE;
++	assign CH_EN[1] = DMAOR.DME & CHCR[1].DE;
++	wire CH_AVAIL[2];
++	assign CH_AVAIL[0] = ~CHCR[0].TE & ~DMAOR.NMIF & ~DMAOR.AE;
++	assign CH_AVAIL[1] = ~CHCR[1].TE & ~DMAOR.NMIF & ~DMAOR.AE;
+ 
+ 	bit         CH_REQ[2];
+ 	bit         CH_REQ_CLR[2];
+diff --git a/rtl/SH/core/SH_core.sv b/rtl/SH/core/SH_core.sv
+index 720ad91..2d56de2 100644
+--- a/rtl/SH/core/SH_core.sv
++++ b/rtl/SH/core/SH_core.sv
+@@ -98,7 +98,7 @@ module SH_core
+ 	
+ `ifdef DEBUG
+ 	assign REGS_RAN = EN ? ID_DECI.RA.N : DBG_REGN;
+-`elsif
++`else
+ 	assign REGS_RAN = ID_DECI.RA.N;
+ `endif
+ 	assign REGS_RBN = ID_DECI.RB.N;
+diff --git a/rtl/CART/EEPROM_24CXX.sv b/rtl/CART/EEPROM_24CXX.sv
+index b17f511..fa17056 100644
+--- a/rtl/CART/EEPROM_24CXX.sv
++++ b/rtl/CART/EEPROM_24CXX.sv
+@@ -19,7 +19,7 @@ module EPPROM_24CXX
+ 	output        ram_wr,
+ 	output        ram_rd,
+ 	
+-	output [6:0]  dbg_last_state
++	output reg [6:0] dbg_last_state
+ );
+ 
+ 	typedef enum bit [6:0] {
+--- a/rtl/sdram.sv
++++ b/rtl/sdram.sv
+@@ -22,7 +22,7 @@
+ (
+ 
+ 	// interface to the MT48LC16M16 chip
+-	inout  reg [15:0] SDRAM_DQ,   // 16 bit bidirectional data bus
++	inout      [15:0] SDRAM_DQ,   // 16 bit bidirectional data bus
+ 	output reg [12:0] SDRAM_A,    // 13 bit multiplexed address bus
+ 	output reg        SDRAM_DQML, // byte mask
+ 	output reg        SDRAM_DQMH, // byte mask
+@@ -74,6 +74,12 @@
+ assign SDRAM_CKE = 1;
+ assign {SDRAM_DQMH,SDRAM_DQML} = SDRAM_A[12:11];
+ 
++// An inout port must be a net (IEEE 1800 23.2.2.3; Vivado enforces it): the registered data and
++// output enable drive it, as the registered 'Z assignments did.
++reg [15:0] sdram_dq_d;
++reg        sdram_dq_oe = 0;
++assign SDRAM_DQ = sdram_dq_oe ? sdram_dq_d : 16'hZZZZ;
++
+ localparam RASCAS_DELAY   = 3'd3; // Pocket: tRCD=20ns -> 3 cycles@107MHz (as openFPGA-Genesis)
+ localparam BURST_LENGTH   = 3'd0; // 0=1, 1=2, 2=4, 3=8, 7=full page
+ localparam ACCESS_TYPE    = 1'd0; // 0=sequential, 1=interleaved
+@@ -294,10 +300,10 @@
+ always @(posedge clk) begin
+ 	if(state == STATE_START) SDRAM_BA <= (mode == MODE_NORMAL) ? ba : 2'b00;
+ 
+-	SDRAM_DQ <= 'Z;
++	sdram_dq_oe <= 0;
+ 	casex({active,we,mode,state})
+ 		{2'bXX, MODE_NORMAL, STATE_START}: {SDRAM_nRAS, SDRAM_nCAS, SDRAM_nWE} <= active ? CMD_ACTIVE : CMD_AUTO_REFRESH;
+-		{2'b11, MODE_NORMAL, STATE_CONT }: {SDRAM_nRAS, SDRAM_nCAS, SDRAM_nWE, SDRAM_DQ} <= {CMD_WRITE, data};
++		{2'b11, MODE_NORMAL, STATE_CONT }: begin {SDRAM_nRAS, SDRAM_nCAS, SDRAM_nWE, sdram_dq_d} <= {CMD_WRITE, data}; sdram_dq_oe <= 1; end
+ 		{2'b10, MODE_NORMAL, STATE_CONT }: {SDRAM_nRAS, SDRAM_nCAS, SDRAM_nWE} <= CMD_READ;
+ 
+ 		// init
+diff --git a/rtl/cheatcodes.sv b/rtl/cheatcodes.sv
+index d92cd1a..dde281f 100644
+--- a/rtl/cheatcodes.sv
++++ b/rtl/cheatcodes.sv
+@@ -15,8 +15,8 @@ module CODES(
+ 	input  [ADDR_WIDTH - 1:0] addr_in,
+ 	input  [DATA_WIDTH - 1:0] data_in,
+ 	input  [128:0] code,
+-	output genie_ovr,
+-	output [DATA_WIDTH - 1:0] genie_data
++	output reg genie_ovr,
++	output reg [DATA_WIDTH - 1:0] genie_data
+ );
+ 
+ parameter ADDR_WIDTH   = 16; // Not more than 32
+@@ -42,9 +42,10 @@ wire code_comp_f = code[96];
+ wire [COMP_F_S:0] code_trimmed = {code_comp_f, code_addr, code_compare, code_data};
+ 
+ // If MAX_INDEX is changes, these need to be made larger
+-wire [INDEX_SIZE-1:0] index, dup_index;
++wire [INDEX_SIZE-1:0] index;
++reg [INDEX_SIZE-1:0] dup_index;
+ reg [INDEX_SIZE:0] next_index;
+-wire found_dup;
++reg found_dup;
+ 
+ assign index = found_dup ? dup_index : next_index[INDEX_SIZE-1:0];
+ 
