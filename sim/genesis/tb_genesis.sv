@@ -66,6 +66,8 @@ int errors = 0;
 
 // SDRAM power-up: 200 us without a command, then precharge all, 8 refreshes, and the mode set before use
 int n_ref = 0; bit seen_cmd = 0, seen_pre = 0, seen_mrs = 0, seen_act = 0;
+always @(posedge c_ck) if (!seen_cmd && $realtime > 10000.0 && c_cmd[2:0] == 3'b111 && c_cmd[4:3] != 2'b11 && $realtime < 200000.0 && errors == 0)
+	`CHECK(0, "DQM high in the power-up wait")
 always @(posedge c_ck) if (c_cmd[2:0] != 3'b111) begin
 	if (!seen_cmd) begin seen_cmd = 1; $display("first SDRAM command at %0.1f us", $realtime / 1000.0); `CHECK($realtime > 201000.0, "200 us power-up wait") end
 	case (c_cmd[2:0])

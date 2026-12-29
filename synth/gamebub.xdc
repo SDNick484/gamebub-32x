@@ -16,7 +16,7 @@ set_multicycle_path -hold 1 -end \
 create_generated_clock -name sdram_ck -divide_by 1 \
     -source [get_pins -hier -filter {NAME =~ */s32x_system/sdram/sdramclk_ddr/*/C}] [get_ports sdram_clk]
 
-# Data sheet, -6 grade: inputs need 1.5 ns setup and 0.8 ns hold; read data at CL3 is valid from tAC =
+# Data sheet (rev. A04, section 9.5), -6 grade: inputs need 1.5 ns setup and 0.8 ns hold; read data at CL3 is valid from tAC =
 # 5.0 ns to tOH = 3.0 ns after the clock edge. The rev 4 traces have not been measured: the allowances are
 # the Saturn port's (gamebub-saturn, saturn.xdc), 0.2 ns of skew on the way out, and 0.2 to 0.8 ns for the
 # round trip of clock and data.
