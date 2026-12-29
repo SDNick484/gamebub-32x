@@ -28,11 +28,12 @@ ARG USER_UID=1000
 ARG USER_GID=1000
 
 # Vivado: libtinfo5/libncurses5, X11/GTK libraries for the GUI and webtalk, locales.
-# Questa: 32/64-bit X and font libraries, libxft, libxext. Plus the repo's own tooling.
+# Questa: 32/64-bit X and font libraries, libxft, libxext. Plus the repo's own tooling, and a JDK and
+# curl for the Game Bub framework's Chisel build (mill downloads itself with curl).
 RUN dpkg --add-architecture i386 && apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
         ca-certificates locales sudo tzdata \
         bash coreutils diffutils file findutils gawk git make patch python3 python3-pip \
-        unzip xz-utils bzip2 gzip tar wget xvfb \
+        unzip xz-utils bzip2 gzip tar wget curl xvfb openjdk-21-jdk-headless \
         g++ make ccache libfl2 zlib1g perl \
         libtinfo5 libncurses5 libncursesw5 libx11-6 libxext6 libxrender1 libxtst6 libxi6 \
         libxft2 libxss1 libgtk2.0-0 libgtk-3-0 libasound2 libnss3 libsm6 libice6 libfreetype6 \
@@ -43,6 +44,9 @@ RUN dpkg --add-architecture i386 && apt-get update && DEBIAN_FRONTEND=noninterac
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=verilator /opt/verilator /opt/verilator
+
+# The framework's build_core.py imports edalize (version from framework/requirements.txt).
+RUN pip3 install --no-cache-dir edalize==0.6.7
 
 ENV LANG=en_US.UTF-8 \
     LC_ALL=en_US.UTF-8 \

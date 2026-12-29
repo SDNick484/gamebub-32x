@@ -19,6 +19,7 @@ relative to the repo.
   ref/            reference repos       -> /work/ref (read-only)
   installers/     vendor installers     -> /installers (read-only)
   eda/            installed tools       -> /opt/eda (created on first use)
+  cache/          Chisel build downloads -> /opt/cache (created on first use)
 ```
 
 `installers/` holds:
@@ -30,7 +31,8 @@ relative to the repo.
   page)
 - the Questa Starter license file (`*.dat`) from the Intel FPGA Self-Service Licensing Center
 
-Every path can be moved with an environment variable: `EDA_DIR`, `INSTALLERS_DIR`, `REF_DIR`.
+Every path can be moved with an environment variable: `EDA_DIR`, `INSTALLERS_DIR`, `REF_DIR`,
+`CACHE_DIR`.
 
 ## Disk space
 
@@ -41,6 +43,7 @@ Every path can be moved with an environment variable: `EDA_DIR`, `INSTALLERS_DIR
 | Vivado offline archive, while installing | its own size again (about 100 GB for the full archive) for extraction, freed afterwards |
 | Questa Starter | about 5 GB |
 | a synthesis run (`build/synth`) | under 1 GB |
+| Chisel build downloads (`cache/`) | about 1 GB |
 
 The web installer downloads only the selected devices and so needs far less temporary space than
 the full archive.
@@ -91,6 +94,19 @@ tools/container/run.sh vivado -mode batch -source synth/synth_s32x.tcl
 The entry point sources the newest Vivado `settings64.sh` it finds under `/opt/eda/Xilinx` and
 sets `QUESTA_BIN` for `sim/run.sh`, so both tools are on the path. Files written in the container
 belong to your host user (the image is built with your UID and GID).
+
+## Game Bub framework build
+
+The image has the JDK, curl, and `edalize` that the framework needs. mill, the Scala libraries, and
+firtool are downloaded on the first run into `CACHE_DIR`, because the container itself is removed
+after every run. Later runs need no network. To generate the framework's Verilog for a core class:
+
+```sh
+tools/container/run.sh framework/mill -i --no-build-lock root.runMain \
+    platform.handheld.HandheldTop DemoCore 4 --target-dir=build/chisel_demo
+```
+
+`4` is the board revision; `filelist.f` in the target directory lists the generated files.
 
 ## Vivado 2025.2 install notes
 
