@@ -51,6 +51,7 @@ initial void'($value$plusargs("joy1=%h", joy1));
 s32x_system dut (
 	.clk_sys(clk_sys), .clk_ram(clk_ram), .pll_locked(pll_locked), .reset(reset),
 	.rom_loading(rom_loading), .rom_wr(rom_wr), .rom_wr_addr(rom_wr_addr), .rom_wr_data(rom_wr_data),
+	.rom_rd(1'b0), .rom_rd_data(), .rom_busy(),
 	.bios_wr(bios_wr), .bios_wr_addr(bios_wr_addr), .bios_wr_data(bios_wr_data),
 	.cart_sram_a(cart_sram_a), .cart_sram_d(cart_sram_d), .cart_sram_rd(cart_sram_rd),
 	.cart_sram_wr(cart_sram_wr), .cart_sram_q(cart_sram_q), .cart_sram_busy(cart_sram_busy),

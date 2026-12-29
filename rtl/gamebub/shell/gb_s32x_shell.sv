@@ -1,0 +1,224 @@
+// The core as the Game Bub framework sees it: its interfaces (ClocksV0, HostV0, VideoV0, AudioV0,
+// InputExtendedV0, SdramV0, and SramV0 without GENESIS_ONLY) around s32x_system. Port names are the
+// ones Chisel gives chisel/src/S32xCore.scala.
+//
+// GENESIS_ONLY: the Genesis alone, no 32X, no saves (M2 step 1). Without it, the full console: that
+// variant only exists to measure its size in this shell, see the FIT ONLY parts.
+//
+// Settings register (0x2004): [1:0] region (0 auto, 1 US, 2 Japan, 3 Europe; applied at reset),
+// [2] 3-button pads, [3] button layout, [4] YM3438 FM chip, [6:5] audio filter (0 Model 1, 1 Model 2,
+// 2 minimal, 3 none).
+module gb_s32x_shell (
+	input  logic        clock,                 // clocks_clockOutSystem, back from the board top
+	input  logic        reset,                 // high until the MMCM has locked
+
+	input  logic        clocks_clockIn50M,
+	output logic        clocks_clockOutSystem,
+	output logic        clocks_clockOutDisplay,
+	output logic        clocks_clockOutSpi,
+	output logic        clocks_locked,
+
+	output logic  [4:0] video_data_r,
+	output logic  [4:0] video_data_g,
+	output logic  [4:0] video_data_b,
+	output logic        video_dataEnable,
+	output logic        video_vblank,
+	output logic        video_hblank,
+
+	output logic signed [15:0] audio_left,
+	output logic signed [15:0] audio_right,
+
+	input  logic        host_mem_enable,
+	input  logic        host_mem_write,
+	output logic        host_mem_done,
+	input  logic [31:0] host_mem_address,
+	output logic [31:0] host_mem_dataRead,
+	input  logic [31:0] host_mem_dataWrite,
+	input  logic        host_commandHost_request,
+	output logic        host_commandHost_busy,
+	output logic        host_commandHost_done,
+	output logic        host_commandHost_error,
+	output logic        host_commandCore_request,
+	input  logic        host_commandCore_busy,
+	input  logic        host_commandCore_done,
+	input  logic        host_commandCore_error,
+
+`define GB_SLOT(n) \
+	input  logic        input_slots_``n``_active, \
+	input  logic  [3:0] input_slots_``n``_deviceType, \
+	input  logic        input_slots_``n``_buttons_a, input_slots_``n``_buttons_b, \
+	input  logic        input_slots_``n``_buttons_x, input_slots_``n``_buttons_y, \
+	input  logic        input_slots_``n``_buttons_up, input_slots_``n``_buttons_down, \
+	input  logic        input_slots_``n``_buttons_left, input_slots_``n``_buttons_right, \
+	input  logic        input_slots_``n``_buttons_l1, input_slots_``n``_buttons_r1, \
+	input  logic        input_slots_``n``_buttons_l2, input_slots_``n``_buttons_r2, \
+	input  logic        input_slots_``n``_buttons_l3, input_slots_``n``_buttons_r3, \
+	input  logic        input_slots_``n``_buttons_start, input_slots_``n``_buttons_select, \
+	input  logic signed [7:0] input_slots_``n``_analog_leftX, input_slots_``n``_analog_leftY, \
+	input  logic signed [7:0] input_slots_``n``_analog_rightX, input_slots_``n``_analog_rightY, \
+	input  logic  [7:0] input_slots_``n``_analog_leftTrigger, input_slots_``n``_analog_rightTrigger,
+	`GB_SLOT(0)
+	`GB_SLOT(1)
+
+`ifndef GENESIS_ONLY
+	output logic        sram_ceN,
+	output logic        sram_weN,
+	output logic        sram_oeN,
+	output logic  [1:0] sram_writeMaskN,
+	output logic [17:0] sram_address,
+	input  logic [15:0] sram_dataIn,
+	output logic [15:0] sram_dataOut,
+	output logic        sram_dataDir,
+`endif
+
+	output logic        sdram_clock,
+	output logic        sdram_cke,
+	output logic        sdram_cs,
+	output logic        sdram_ras,
+	output logic        sdram_cas,
+	output logic        sdram_we,
+	output logic  [1:0] sdram_dqm,
+	output logic  [1:0] sdram_bank,
+	output logic [12:0] sdram_address,
+	input  logic [15:0] sdram_dataIn,
+	output logic [15:0] sdram_dataOut,
+	output logic        sdram_dataDir
+);
+
+///////////////////////////////////////////////////
+// Clocks and power-up
+
+wire clk_sys, clk_ram, clk_sdram;
+gb_clocks clocks (
+	.clk_50m(clocks_clockIn50M), .clk_sys(clk_sys), .clk_ram(clk_ram), .clk_sdram(clk_sdram),
+	.clk_display(clocks_clockOutDisplay), .clk_spi(clocks_clockOutSpi), .locked(clocks_locked)
+);
+assign clocks_clockOutSystem = clk_sys;
+
+// The SDRAM wants 200 us of clock with no commands before its setup. sdram.sv has no wait of its own:
+// it starts the setup (3 us, patch 0015) when sdram_on rises, at 229 us. Ready at 305 us.
+reg [13:0] power_cnt = 0;
+reg        sdram_on = 0, sdram_ready = 0;
+always @(posedge clk_sys) begin
+	if (!sdram_ready) power_cnt <= power_cnt + 1'd1;
+	if (power_cnt == 14'd12288) sdram_on <= 1;
+	if (&power_cnt) sdram_ready <= 1;
+	if (reset) begin
+		power_cnt <= 0;
+		{sdram_on, sdram_ready} <= '0;
+	end
+end
+
+///////////////////////////////////////////////////
+// Host
+
+wire        rom_loading, rom_wr, rom_rd, rom_busy, rom_bad, console_reset, console_off;
+wire [23:0] rom_addr;
+wire [15:0] rom_wr_data, rom_rd_data;
+wire [31:0] settings;
+
+gb_host host (
+	.clk(clk_sys), .reset(reset), .sdram_ready(sdram_ready),
+	.mem_enable(host_mem_enable), .mem_write(host_mem_write), .mem_done(host_mem_done),
+	.mem_address(host_mem_address), .mem_data_read(host_mem_dataRead), .mem_data_write(host_mem_dataWrite),
+	.cmd_request(host_commandHost_request), .cmd_busy(host_commandHost_busy),
+	.cmd_done(host_commandHost_done), .cmd_error(host_commandHost_error),
+	.rom_loading(rom_loading), .rom_wr(rom_wr), .rom_rd(rom_rd), .rom_addr(rom_addr),
+	.rom_wr_data(rom_wr_data), .rom_rd_data(rom_rd_data), .rom_busy(rom_busy),
+	.console_reset(console_reset), .console_off(console_off), .rom_bad(rom_bad), .settings(settings)
+);
+assign host_commandCore_request = 1'b0;
+
+reg con_reset = 1, con_off = 1, con_red = 0;
+always @(posedge clk_sys) {con_reset, con_off, con_red} <= {console_reset, console_off, rom_bad};
+
+///////////////////////////////////////////////////
+// Pads
+
+wire [11:0] joy[2];
+`define GB_PAD(n) \
+	gb_input pad``n ( \
+		.clk(clk_sys), .layout(settings[3]), .active(input_slots_``n``_active), \
+		.a(input_slots_``n``_buttons_a), .b(input_slots_``n``_buttons_b), \
+		.x(input_slots_``n``_buttons_x), .y(input_slots_``n``_buttons_y), \
+		.up(input_slots_``n``_buttons_up), .down(input_slots_``n``_buttons_down), \
+		.left(input_slots_``n``_buttons_left), .right(input_slots_``n``_buttons_right), \
+		.l1(input_slots_``n``_buttons_l1), .r1(input_slots_``n``_buttons_r1), \
+		.start(input_slots_``n``_buttons_start), .select(input_slots_``n``_buttons_select), \
+		.joy(joy[n]) \
+	);
+`GB_PAD(0)
+`GB_PAD(1)
+
+///////////////////////////////////////////////////
+// Console
+
+wire [7:0] r, g, b;
+wire       ce_pix, hblank, vblank;
+wire [1:0] resolution;
+
+`ifdef GENESIS_ONLY
+wire        bios_wr = 1'b0;
+wire [12:1] bios_wr_addr = '0;
+wire [15:0] bios_wr_data = '0;
+`else
+// FIT ONLY: a live write port, so that synthesis keeps the BIOS memories. It takes half of each word;
+// the real loader is a later step.
+reg         bios_wr;
+reg  [12:1] bios_wr_addr;
+reg  [15:0] bios_wr_data;
+always @(posedge clk_sys) begin
+	bios_wr      <= host_mem_done && host_mem_write && host_mem_address[31:28] == 4'h5;
+	bios_wr_addr <= host_mem_address[13:2];
+	bios_wr_data <= host_mem_dataWrite[15:0];
+end
+`endif
+
+s32x_system s32x_system (
+	.clk_sys(clk_sys), .clk_ram(clk_ram), .pll_locked(sdram_on), .reset(con_reset),
+	.rom_loading(rom_loading), .rom_wr(rom_wr), .rom_wr_addr(rom_addr), .rom_wr_data(rom_wr_data),
+	.rom_rd(rom_rd), .rom_rd_data(rom_rd_data), .rom_busy(rom_busy),
+	.bios_wr(bios_wr), .bios_wr_addr(bios_wr_addr), .bios_wr_data(bios_wr_data),
+
+	// No saves yet: the cart's save memory reads as 0 and is never busy
+	.cart_sram_a(), .cart_sram_d(), .cart_sram_rd(), .cart_sram_wr(),
+	.cart_sram_q(8'd0), .cart_sram_busy(1'b0),
+	.cart_eeprom_sel(), .cart_eeprom_a(), .cart_eeprom_d(), .cart_eeprom_we(), .cart_eeprom_q(8'd0),
+
+	.joy_1(joy[0]), .joy_2(joy[1]), .j3but(settings[2]),
+	.region_sel(settings[1:0]), .lpf_mode(settings[6:5]), .fm_ym3438(settings[4]),
+	.hifi_pcm(1'b0), .sprite_high(1'b0),
+
+	.r(r), .g(g), .b(b), .ce_pix(ce_pix), .hblank(hblank), .vblank(vblank), .hs_n(), .vs_n(),
+	.resolution(resolution), .interlace(), .field(), .pal(),
+	.audio_l(audio_left), .audio_r(audio_right),
+
+	.clk_sdram(clk_sdram),
+	.SDRAM_DQ_I(sdram_dataIn), .SDRAM_DQ_O(sdram_dataOut), .SDRAM_DQ_OE(sdram_dataDir),
+	.SDRAM_A(sdram_address), .SDRAM_DQML(sdram_dqm[0]), .SDRAM_DQMH(sdram_dqm[1]),
+	.SDRAM_BA(sdram_bank), .SDRAM_nWE(sdram_we), .SDRAM_nRAS(sdram_ras), .SDRAM_nCAS(sdram_cas),
+	.SDRAM_CLK(sdram_clock), .SDRAM_CKE(sdram_cke),
+
+`ifdef GENESIS_ONLY
+	.sram_ceN(), .sram_weN(), .sram_oeN(), .sram_writeMaskN(), .sram_address(), .sram_dataIn(16'd0),
+	.sram_dataOut(), .sram_dataDir(),
+`else
+	.sram_ceN(sram_ceN), .sram_weN(sram_weN), .sram_oeN(sram_oeN), .sram_writeMaskN(sram_writeMaskN),
+	.sram_address(sram_address), .sram_dataIn(sram_dataIn), .sram_dataOut(sram_dataOut),
+	.sram_dataDir(sram_dataDir),
+`endif
+	.s32x_aden()
+);
+assign sdram_cs = 1'b0;         // chip 0 is always selected; the framework deselects chip 1
+
+///////////////////////////////////////////////////
+// Video
+
+gb_video video (
+	.clk(clk_sys), .ce_pix(ce_pix), .hblank(hblank), .vblank(vblank), .v30(resolution[1]),
+	.r(r), .g(g), .b(b), .console_off(con_off), .red(con_red),
+	.vid_r(video_data_r), .vid_g(video_data_g), .vid_b(video_data_b),
+	.vid_de(video_dataEnable), .vid_hblank(video_hblank), .vid_vblank(video_vblank)
+);
+
+endmodule

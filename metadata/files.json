@@ -1,4 +1,15 @@
 {
 	"files": [
+		{
+			"id": 0,
+			"label": "Genesis ROM",
+			"extensions": ["md", "gen", "bin"],
+			"user_selected": true,
+			"optional": false,
+			"read_only": true,
+			"address": "0x30000000",
+			"max_size": "0x800000",
+			"max_transfer_speed": 5000
+		}
 	]
 }

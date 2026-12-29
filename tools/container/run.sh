@@ -10,6 +10,7 @@
 # Environment (all optional):
 #   EDA_DIR         host directory for the installed vendor tools  (default: ../eda next to the repo)
 #   INSTALLERS_DIR  host directory with the installers and license (default: ../installers)
+#   CACHE_DIR       host directory for the mill, coursier and firtool downloads (default: ../cache)
 #   REF_DIR         host directory with the reference repos       (default: ../ref)
 #   QUESTA_LICENSE  license file name inside INSTALLERS_DIR       (default: the only *.dat there)
 #   QUESTA_MAC      NIC address the Questa license is locked to, given to the container as its
@@ -24,6 +25,7 @@ IMAGE=${IMAGE:-gamebub-32x-eda}
 EDA_DIR=${EDA_DIR:-$parent/eda}
 INSTALLERS_DIR=${INSTALLERS_DIR:-$parent/installers}
 REF_DIR=${REF_DIR:-$parent/ref}
+CACHE_DIR=${CACHE_DIR:-$parent/cache}
 
 die() { echo "run.sh: $*" >&2; exit 1; }
 
@@ -35,9 +37,9 @@ if [ "$cmd" = build ]; then
 fi
 
 docker image inspect "$IMAGE" >/dev/null 2>&1 || die "image $IMAGE not found: run '$0 build' first"
-mkdir -p "$EDA_DIR"
+mkdir -p "$EDA_DIR" "$CACHE_DIR"
 
-mounts=(-v "$repo:/work/gamebub-32x" -v "$EDA_DIR:/opt/eda")
+mounts=(-v "$repo:/work/gamebub-32x" -v "$EDA_DIR:/opt/eda" -v "$CACHE_DIR:/opt/cache")
 [ -d "$REF_DIR" ] && mounts+=(-v "$REF_DIR:/work/ref:ro")
 [ -d "$INSTALLERS_DIR" ] && mounts+=(-v "$INSTALLERS_DIR:/installers:ro")
 
@@ -45,6 +47,8 @@ mounts=(-v "$repo:/work/gamebub-32x" -v "$EDA_DIR:/opt/eda")
 # finishes, and in a container that aborts it ("realloc(): invalid pointer") unless the system's
 # libudev is loaded first.
 envs=(-e LD_PRELOAD=/lib/x86_64-linux-gnu/libudev.so.1)
+# The Chisel build's downloads persist in CACHE_DIR: containers are removed after each run.
+envs+=(-e XDG_CACHE_HOME=/opt/cache -e COURSIER_CACHE=/opt/cache/coursier)
 if [ -d "$INSTALLERS_DIR" ]; then
     lic=${QUESTA_LICENSE:-}
     if [ -z "$lic" ]; then

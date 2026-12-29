@@ -30,6 +30,12 @@ module s32x_system
 	input         rom_wr,         // one write per 16-bit word, file byte order
 	input  [23:0] rom_wr_addr,    // byte address
 	input  [15:0] rom_wr_data,    // [7:0] = byte at rom_wr_addr, [15:8] = next byte
+	// Read-back through the same SDRAM port, for the shell's load check (console in reset): rom_rd
+	// reads the word at rom_wr_addr. A write or read is a rising edge of rom_wr or rom_rd; rom_busy
+	// rises after it and falls when it is done, with rom_rd_data valid (byte order of rom_wr_data).
+	input         rom_rd,
+	output [15:0] rom_rd_data,
+	output        rom_busy,
 
 	// 32X BIOS loading (clk_sys, while rom_loading): word address [12] = 1 68K BIOS (128 words),
 	// else the SH-2 image (master at word 0, slave at word 1024); big-endian 16-bit words
@@ -84,8 +90,15 @@ module s32x_system
 	output [15:0] audio_l,
 	output [15:0] audio_r,
 
-	// SDRAM
+	// SDRAM. SDRAM_SPLIT_DQ (Game Bub): split data pins and the chip clock's own phase (patch 0015)
+`ifdef SDRAM_SPLIT_DQ
+	input         clk_sdram,
+	input  [15:0] SDRAM_DQ_I,
+	output [15:0] SDRAM_DQ_O,
+	output        SDRAM_DQ_OE,
+`else
 	inout  [15:0] SDRAM_DQ,
+`endif
 	output [12:0] SDRAM_A,
 	output        SDRAM_DQML,
 	output        SDRAM_DQMH,
@@ -759,7 +772,14 @@ fb_sram fb_sram
 
 sdram sdram
 (
+`ifdef SDRAM_SPLIT_DQ
+	.clk_sdram(clk_sdram),
+	.SDRAM_DQ_I(SDRAM_DQ_I),
+	.SDRAM_DQ_O(SDRAM_DQ_O),
+	.SDRAM_DQ_OE(SDRAM_DQ_OE),
+`else
 	.SDRAM_DQ(SDRAM_DQ),
+`endif
 	.SDRAM_A(SDRAM_A),
 	.SDRAM_DQML(SDRAM_DQML),
 	.SDRAM_DQMH(SDRAM_DQMH),
@@ -801,11 +821,14 @@ sdram sdram
 
 	// Loader: file bytes are big-endian 68K words, so swap into {even, odd}.
 	.addr3({1'b0, rom_wr_addr[23:1]}),
-	.rd3(1'b0),
+	.rd3(rom_rd),
 	.wr3({2{rom_loading & rom_wr}}),
 	.din3({rom_wr_data[7:0], rom_wr_data[15:8]}),
 	.dout3(sdr_do[3]),
 	.busy3(sdr_busy[3])
 );
+
+assign rom_rd_data = {sdr_do[3][7:0], sdr_do[3][15:8]};
+assign rom_busy    = sdr_busy[3];
 
 endmodule

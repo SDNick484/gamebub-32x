@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Verilator lint of the Vivado source set (synth/files.f), a quick check that needs no Vivado.
+# Verilator lint of the Vivado source set (synth/files.f and shell_files.f), a quick check that needs no Vivado.
 # VHDL entities are replaced by lint/vhdl_stubs.sv and ODDR by sim/common/xilinx_sim.sv.
 # Sources are copied to build/lint with their translate_off/translate_on regions removed, as
 # Vivado skips them and Verilator does not.
@@ -24,9 +24,18 @@ t = re.sub(r'//\s*(synopsys|synthesis|pragma)\s+translate_off.*?//\s*(synopsys|s
 open(sys.argv[2], 'w').write(t)
 PY
     srcs+=("$dst")
-done < files.f
+done < <(cat files.f shell_files.f)
 # The FX68K microcode ROMs are read by relative name, as in the Vivado run directory.
 cp ../rtl/S32X_MiSTer/rtl/FX68K/microrom.mem ../rtl/S32X_MiSTer/rtl/FX68K/nanorom.mem "$out/"
-exec verilator --lint-only --timing -Wno-fatal -Wno-lint -Wno-style -Wno-MULTIDRIVEN \
-    -Wno-UNOPTFLAT -Wno-INITIALDLY -Wno-BLKANDNBLK -Wno-COMBDLY -Wno-SIDEEFFECT -DSYNTHESIS --top-module s32x_system \
-    ../sim/common/xilinx_sim.sv lint/vhdl_stubs.sv "${srcs[@]}" "$@"
+lint() {   # <top module> <defines...>
+    local top=$1; shift
+    echo "lint: $top $*"
+    verilator --lint-only --timing -Wno-fatal -Wno-lint -Wno-style -Wno-MULTIDRIVEN \
+        -Wno-UNOPTFLAT -Wno-INITIALDLY -Wno-BLKANDNBLK -Wno-COMBDLY -Wno-SIDEEFFECT -DSYNTHESIS "$@" --top-module "$top" \
+        ../sim/common/xilinx_sim.sv lint/vhdl_stubs.sv "${srcs[@]}"
+}
+# The console alone, then the shell around it: Genesis only, and with the 32X
+lint s32x_system
+lint gb_s32x_shell -DSDRAM_SPLIT_DQ -DGENESIS_ONLY
+lint gb_s32x_shell -DSDRAM_SPLIT_DQ
+echo "lint: OK"

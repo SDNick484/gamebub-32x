@@ -1,0 +1,1 @@
++define+SDRAM_SPLIT_DQ

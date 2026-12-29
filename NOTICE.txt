@@ -42,7 +42,8 @@ Adapted here for Game Bub (PORTING.md).
 --------------------------------
 gamebub-saturn: the async-SRAM pin layer of fb_sram.sv (from saturn_sram_fb.sv),
 rtl/gamebub/compat/altera_compat.sv (from gb169/compat/altera_compat.sv), the DMAC.sv fix in
-rtl/patches/0013-vivado-syntax.patch, and synth/synth_s32x.tcl (modeled on synth_saturn.tcl).
+rtl/patches/0013-vivado-syntax.patch, synth/synth_s32x.tcl (modeled on synth_saturn.tcl), and the SDRAM
+pin constraints in synth/gamebub.xdc (method and trace allowances from saturn.xdc).
 GNU GPL version 3 or later.
 
 4. Game Bub framework
@@ -50,7 +51,10 @@ GNU GPL version 3 or later.
 framework/ (submodule), the repository template and build scripts, from gamebub/core-example:
 Copyright Eli Lipsitz and Game Bub contributors. CERN Open Hardware Licence Version 2,
 Strongly Reciprocal (CERN-OHL-S-2.0), with the alternative options in framework/LICENSE; this
-GPL-3.0 core uses the GPL-2.0-or-later option.
+GPL-3.0 core uses the GPL-2.0-or-later option. The bitstream contains its rev 4 board top, which brings:
+
+- hdmi (framework/verilog/hdmi): by Sameer Puri. MIT License (C) or Apache License 2.0; used here
+  under the MIT License.
 
 5. Altera / Intel FPGA IP
 -------------------------
@@ -97,6 +101,31 @@ POSSIBILITY OF SUCH DAMAGE.
 (B) MIT License (genesis_lpf.v, audio_iir_filter.v)
 ---------------------------------------------------------------------
 Copyright (c) 2019 Gregory Hogan (Soltan_G42)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+
+(C) MIT License (framework/verilog/hdmi)
+---------------------------------------------------------------------
+MIT License
+
+Copyright (c) 2019 Sameer Puri
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

@@ -1,0 +1,190 @@
+diff --git a/rtl/sdram.sv b/rtl/sdram.sv
+index d38412f..7a253af 100644
+--- a/rtl/sdram.sv
++++ b/rtl/sdram.sv
+@@ -22,15 +22,25 @@ module sdram
+ (
+ 
+ 	// interface to the MT48LC16M16 chip
++`ifdef SDRAM_SPLIT_DQ
++	// Game Bub: the board top holds the tristate buffers, and the chip's clock is its own MMCM output
++	// (clk's frequency, phase chosen for the pins).
++	input             clk_sdram,
++	input      [15:0] SDRAM_DQ_I,
++	output     [15:0] SDRAM_DQ_O,
++	output            SDRAM_DQ_OE,
++`else
+ 	inout      [15:0] SDRAM_DQ,   // 16 bit bidirectional data bus
+-	output reg [12:0] SDRAM_A,    // 13 bit multiplexed address bus
+-	output reg        SDRAM_DQML, // byte mask
+-	output reg        SDRAM_DQMH, // byte mask
+-	output reg  [1:0] SDRAM_BA,   // two banks
++`endif
++	// Game Bub: one register per pin, in the I/O cells (KEEP: DQM repeats A[12:11])
++	(* IOB = "TRUE", KEEP = "TRUE" *) output reg [12:0] SDRAM_A,    // 13 bit multiplexed address bus
++	(* IOB = "TRUE", KEEP = "TRUE" *) output reg        SDRAM_DQML, // byte mask
++	(* IOB = "TRUE", KEEP = "TRUE" *) output reg        SDRAM_DQMH, // byte mask
++	(* IOB = "TRUE", KEEP = "TRUE" *) output reg  [1:0] SDRAM_BA,   // two banks
+ 	output            SDRAM_nCS,  // a single chip select
+-	output reg        SDRAM_nWE,  // write enable
+-	output reg        SDRAM_nRAS, // row address select
+-	output reg        SDRAM_nCAS, // columns address select
++	(* IOB = "TRUE", KEEP = "TRUE" *) output reg        SDRAM_nWE  = 1, // write enable (power up as NOP)
++	(* IOB = "TRUE", KEEP = "TRUE" *) output reg        SDRAM_nRAS = 1, // row address select
++	(* IOB = "TRUE", KEEP = "TRUE" *) output reg        SDRAM_nCAS = 1, // columns address select
+ 	output            SDRAM_CLK,
+ 	output            SDRAM_CKE,
+ 
+@@ -72,13 +82,28 @@ module sdram
+ 
+ assign SDRAM_nCS = 0;
+ assign SDRAM_CKE = 1;
+-assign {SDRAM_DQMH,SDRAM_DQML} = SDRAM_A[12:11];
++
++// DQM follows A[12:11]
++function automatic [14:0] a_dqm(input [12:0] addr);
++	a_dqm = {addr[12:11], addr};
++endfunction
+ 
+ // An inout port must be a net (IEEE 1800 23.2.2.3; Vivado enforces it): the registered data and
+ // output enable drive it, as the registered 'Z assignments did.
+-reg [15:0] sdram_dq_d;
++(* IOB = "TRUE" *) reg [15:0] sdram_dq_d;
+ reg        sdram_dq_oe = 0;
++`ifdef SDRAM_SPLIT_DQ
++wire [15:0] dq_in = SDRAM_DQ_I;
++assign SDRAM_DQ_O  = sdram_dq_d;
++assign SDRAM_DQ_OE = sdram_dq_oe;
++`else
++wire [15:0] dq_in = SDRAM_DQ;
+ assign SDRAM_DQ = sdram_dq_oe ? sdram_dq_d : 16'hZZZZ;
++`endif
++// Game Bub: the read data is captured once, in the I/O cells, on every clock. It takes the place of
++// the fabric register that held the word before, so the read latency is the same.
++(* IOB = "TRUE" *) reg [15:0] dq_i;
++always @(posedge clk) dq_i <= dq_in;
+ 
+ localparam RASCAS_DELAY   = 3'd3; // Pocket: tRCD=20ns -> 3 cycles@107MHz (as openFPGA-Genesis)
+ localparam BURST_LENGTH   = 3'd0; // 0=1, 1=2, 2=4, 3=8, 7=full page
+@@ -137,7 +162,6 @@ reg        mid_d = 0;					// the edge after a mid edge: recognize requests
+ // access manager
+ always @(posedge clk) begin
+ 	reg  [9:0] rfs_timer = 0;
+-	reg [15:0] dout;
+ 	reg        data_out = 0;
+ 
+ 	mid_d <= mid;
+@@ -227,15 +251,14 @@ always @(posedge clk) begin
+ 
+ 	data_out <= 0;
+ 	if(state == STATE_READY && active && !line) begin
+-		dout <= SDRAM_DQ;
+-		active <= 0;
++		active <= 0;                // the word is in dq_i with data_out
+ 		data_out <= 1;
+ 	end
+ 	// Pocket: a line read returns 8 words on consecutive clocks from STATE_READY on
++	// (each is in dq_i one clock later; the last is taken from there with data_out)
+ 	if(line && active && state >= STATE_READY) begin
+-		line_buf[state - STATE_READY] <= SDRAM_DQ;
++		if(state != STATE_READY) line_buf[state - STATE_READY - 4'd1] <= dq_i;
+ 		if(state == STATE_READY + 4'd7) begin
+-			dout <= line_buf[0];
+ 			active <= 0;
+ 			data_out <= 1;
+ 		end
+@@ -248,10 +271,10 @@ always @(posedge clk) begin
+ 	
+ 	if (data_out) begin
+ 		case (ch_n) 
+-			2'd0: begin dout0 <= dout; dout0_line <= {line_buf[0], line_buf[1], line_buf[2], line_buf[3], line_buf[4], line_buf[5], line_buf[6], line_buf[7]}; ch_req[0] <= 0; end
+-			2'd1: begin dout1 <= dout; ch_req[1] <= 0; end
+-			2'd2: begin dout2 <= dout; ch_req[2] <= 0; end
+-			2'd3: begin dout3 <= dout; ch_req[3] <= 0; end
++			2'd0: begin dout0 <= line ? line_buf[0] : dq_i; if(line) dout0_line <= {line_buf[0], line_buf[1], line_buf[2], line_buf[3], line_buf[4], line_buf[5], line_buf[6], dq_i}; ch_req[0] <= 0; end
++			2'd1: begin dout1 <= dq_i; ch_req[1] <= 0; end
++			2'd2: begin dout2 <= dq_i; ch_req[2] <= 0; end
++			2'd3: begin dout3 <= dq_i; ch_req[3] <= 0; end
+ 		endcase
+ 	end
+ end
+@@ -272,10 +295,12 @@ localparam MODE_PRE    = 2'b11;
+ reg [1:0] mode;
+ reg [4:0] reset=5'h1f;
+ always @(posedge clk) begin
+-	reg init_old=0;
+-	init_old <= init;
+-
+-	if(init_old & ~init) reset <= 5'h1f;
++	// Game Bub: no commands while init is high. It used to run the setup from power-up on and again
++	// after init fell, so that init could not provide the chip's 200 us wait.
++	if(init) begin
++		reset <= 5'h1f;
++		mode <= MODE_RESET;
++	end
+ 	else if(state == STATE_LAST) begin
+ 		if(reset != 0) begin
+ 			reset <= reset - 5'd1;
+@@ -297,7 +322,12 @@ localparam CMD_AUTO_REFRESH    = 3'b001;
+ localparam CMD_LOAD_MODE       = 3'b000;
+ 
+ // SDRAM state machines
++// Game Bub: the address keeps its value between commands. The copy it is kept in is separate from the
++// pin registers: one that also feeds logic can't go into an I/O cell.
++(* KEEP = "TRUE" *) reg [14:0] a_hold = 0;
++reg [14:0] a_next;
+ always @(posedge clk) begin
++	a_next = a_hold;
+ 	if(state == STATE_START) SDRAM_BA <= (mode == MODE_NORMAL) ? ba : 2'b00;
+ 
+ 	sdram_dq_oe <= 0;
+@@ -307,6 +337,9 @@ always @(posedge clk) begin
+ 		{2'b10, MODE_NORMAL, STATE_CONT }: {SDRAM_nRAS, SDRAM_nCAS, SDRAM_nWE} <= CMD_READ;
+ 
+ 		// init
++		// Game Bub: the refreshes (at least 8) the chip wants in its setup, in the slots between the
++		// precharge and the mode set
++		{2'bXX,  MODE_RESET, STATE_START}: {SDRAM_nRAS, SDRAM_nCAS, SDRAM_nWE} <= (!init && reset <= 5'd12) ? CMD_AUTO_REFRESH : CMD_NOP;
+ 		{2'bXX,    MODE_LDM, STATE_START}: {SDRAM_nRAS, SDRAM_nCAS, SDRAM_nWE} <= CMD_LOAD_MODE;
+ 		{2'bXX,    MODE_PRE, STATE_START}: {SDRAM_nRAS, SDRAM_nCAS, SDRAM_nWE} <= CMD_PRECHARGE;
+ 
+@@ -327,15 +360,17 @@ always @(posedge clk) begin
+ 
+ 	if(mode == MODE_NORMAL) begin
+ 		casex(state)
+-			STATE_START: SDRAM_A <= a[13:1];
+-			STATE_CONT:  SDRAM_A <= line ? {dqm, 2'b00, a[22:17], 3'd0} : {dqm, 2'b10, a[22:14]};
++			STATE_START: a_next = a_dqm(a[13:1]);
++			STATE_CONT:  a_next = a_dqm(line ? {dqm, 2'b00, a[22:17], 3'd0} : {dqm, 2'b10, a[22:14]});
+ 		endcase;
+ 		// Pocket: the rest of a line read's columns
+-		if(lr_act) SDRAM_A <= {2'b00, lr_col == 3'd7, 1'b0, a[22:17], lr_col};
++		if(lr_act) a_next = a_dqm({2'b00, lr_col == 3'd7, 1'b0, a[22:17], lr_col});
+ 	end
+-	else if(mode == MODE_LDM && state == STATE_START) SDRAM_A <= MODE;
+-	else if(mode == MODE_PRE && state == STATE_START) SDRAM_A <= 13'b0010000000000;
+-	else SDRAM_A <= 0;
++	else if(mode == MODE_LDM && state == STATE_START) a_next = a_dqm(MODE);
++	else if(mode == MODE_PRE && state == STATE_START) a_next = a_dqm(13'b0010000000000);
++	else a_next = init ? {2'b11, 13'd0} : a_dqm(0);	// DQM high in the power-up wait
++	{SDRAM_DQMH, SDRAM_DQML, SDRAM_A} <= a_next;
++	a_hold <= a_next;
+ end
+ 
+ altddio_out
+@@ -351,9 +386,15 @@ altddio_out
+ )
+ sdramclk_ddr
+ (
++`ifdef SDRAM_SPLIT_DQ
++	.datain_h(1'b1),
++	.datain_l(1'b0),
++	.outclock(clk_sdram),
++`else
+ 	.datain_h(1'b0),
+ 	.datain_l(1'b1),
+ 	.outclock(clk),
++`endif
+ 	.dataout(SDRAM_CLK),
+ 	.aclr(1'b0),
+ 	.aset(1'b0),

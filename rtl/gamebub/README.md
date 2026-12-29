@@ -1,5 +1,18 @@
 # Game Bub specific RTL
 
+## shell/
+
+The console in the Game Bub framework. `chisel/src/S32xCore.scala` declares the framework's interfaces
+and instantiates `gb_s32x_shell`; the define `GENESIS_ONLY` leaves the 32X out.
+
+| File | What it does | Bench |
+|---|---|---|
+| `gb_s32x_shell.sv` | top: connects the parts below to `s32x_system`, SDRAM power-up wait, unused ports tied off | `sim/genesis` |
+| `gb_clocks.sv` | one MMCM for all clocks, with the SDRAM pin clock's phase | `sim/genesis` (not the display and SPI clocks: Vivado's timing report shows their periods) |
+| `gb_host.sv` | HostV0: commands, settings, ROM loader, and the ROM read-back check (red screen when it fails) | `sim/gb_host` |
+| `gb_video.sv` | VideoV0: 320 x 224 at 15 bits, 256-wide modes centered | `sim/gb_video` |
+| `gb_input.sv` | InputExtendedV0: 3- and 6-button pads, two layouts | `sim/gb_input` |
+
 ## compat/
 
 Vivado replacements for the Intel primitives in the patched S32X_MiSTer graph. Synthesis only
@@ -30,5 +43,5 @@ positionally) and port defaults, so `gen.sv` and `vdp_mem.v` connect unchanged. 
 not be used as is: its `dpram` has no port defaults (`gen.sv` leaves `enable_a`, `enable_b` and
 `data_b` open, which Vivado ties to 0) and stores whole bytes only (the VDP uses 7-, 9- and 35-bit
 RAMs). The mixed-width `dpram_dif` maps the narrow port's lower address to the wide word's low bits,
-Altera's mapping: the Genesis VDP reads the even VSRAM entry (plane A) from bits 10:0. That mapping
-is the one detail here not checked against Intel's model yet (open risk in `PORTING.md`).
+Altera's mapping: the Genesis VDP reads the even VSRAM entry (plane A) from bits 10:0. `sim/compat_ram`
+checks it against Intel's model.
