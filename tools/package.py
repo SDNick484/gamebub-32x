@@ -63,6 +63,8 @@ def main() -> None:
     out.mkdir(parents=True, exist_ok=True)
     for name in names:
         shutil.copyfile(REPO / "metadata" / name, out / name)
+    for name in ("LICENSE", "NOTICE.txt"):       # the notices have to travel with the bitstream
+        shutil.copyfile(REPO / name, out / name)
     shutil.copyfile(bitstream, out / core["bitstreams"][0]["filename"])
     subprocess.run([sys.executable, REPO / "sim/system/roms/make_padtest.py", REPO / "dist/padtest.md"],
                    check=True, stdout=subprocess.DEVNULL)
