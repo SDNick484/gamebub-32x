@@ -62,8 +62,8 @@ simulation scripts run it first). To add one:
    a row to `rtl/patches/README.md`.
 
 Patches 0001-0012 are the Pocket's and stay (0008 depends on 0002's CL3/tRCD3). 0013 is Vivado
-syntax only; 0014 removes inferred latches from the SH-2 (inference only). The CL2 restore is planned as
-0015 or later, only after hardware validates CL3.
+syntax only; 0014 removes inferred latches from the SH-2 (inference only); 0015 gives the SDRAM pins I/O registers (cycle-identical). The CL2 restore is planned as
+0016 or later, only after hardware validates CL3.
 Porting rule for Florin's SH-2 Vivado fixes: syntax and inference only. If a fix would change SH-2
 behavior, stop and ask the owner.
 

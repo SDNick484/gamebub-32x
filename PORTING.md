@@ -178,7 +178,7 @@ Bub counterparts, following the MD core's shell (`chisel/src/megadrive/HandheldM
 | video formatter, scaler slots | VideoV0 through an `md_video_bridge.sv`-style bridge: the core's 320 x 224 (or 256 x 224) RGB with `ce_pix` written into the framework framebuffer at 15-bit color |
 | pad mapping | InputExtendedV0 (MD's `md_pad_io.sv`): 3- and 6-button pads |
 | `pll_core.v` | Game Bub MMCM (MD's `Mmcm.scala`): 53.693 and 107.386 MHz, rising edges aligned |
-| SDRAM pins | SdramV0 (`dataIn/dataOut/dataDir`): an adapter around `sdram.sv`'s `SDRAM_DQ`; chip 0 only, CL3 / tRCD 3 (patch 0002) until hardware validates CL2 (planned patch 0015+) |
+| SDRAM pins | SdramV0 (`dataIn/dataOut/dataDir`): an adapter around `sdram.sv`'s `SDRAM_DQ`; chip 0 only, CL3 / tRCD 3 (patch 0002) until hardware validates CL2 (planned patch 0016+) |
 | `s32x_save_ram.sv` (block RAM) | a small arbiter giving `cart_sram_*` (with `cart_sram_busy`) and `cart_eeprom_*` the SRAM upper half, interleaved with `fb_sram`'s idle slots; or `sdram.sv` port 2 as on MiSTer |
 
 ### M2 steps
@@ -188,7 +188,7 @@ Bub counterparts, following the MD core's shell (`chisel/src/megadrive/HandheldM
 2. Add saves (SRAM upper half) and check them across power cycles.
 3. Turn the 32X on: fb_sram on the real SRAM, BIOS loading, the 32X test set from the Pocket's
    `docs/game-matrix.md`. Compare against the Pocket on the same games.
-4. After hardware validation at CL3, patch 0015: CL2 (and the matching 0008 line-read timing).
+4. After hardware validation at CL3, patch 0016: CL2 (and the matching 0008 line-read timing).
 
 ## 5. Open risks
 
