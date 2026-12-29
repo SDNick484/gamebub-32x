@@ -88,6 +88,7 @@ tools/container/run.sh shell                                       # interactive
 tools/container/run.sh sim/run.sh fb_sram                          # a Questa bench
 tools/container/run.sh sim/run_verilator.sh fb_sram                # Verilator smoke run, no license
 tools/container/run.sh synth/lint.sh                               # Verilator lint of the Vivado sources
+tools/container/run.sh sim/genesis/run.sh                          # Questa: the whole Genesis-only shell
 tools/container/run.sh vivado -mode batch -source synth/synth_s32x.tcl
 ```
 

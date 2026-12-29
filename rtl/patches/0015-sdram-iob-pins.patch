@@ -1,5 +1,5 @@
 diff --git a/rtl/sdram.sv b/rtl/sdram.sv
-index d38412f..27aae11 100644
+index d38412f..8b3e775 100644
 --- a/rtl/sdram.sv
 +++ b/rtl/sdram.sv
 @@ -22,15 +22,25 @@ module sdram
@@ -108,7 +108,34 @@ index d38412f..27aae11 100644
  		endcase
  	end
  end
-@@ -327,15 +350,15 @@ always @(posedge clk) begin
+@@ -272,10 +295,12 @@ localparam MODE_PRE    = 2'b11;
+ reg [1:0] mode;
+ reg [4:0] reset=5'h1f;
+ always @(posedge clk) begin
+-	reg init_old=0;
+-	init_old <= init;
+-
+-	if(init_old & ~init) reset <= 5'h1f;
++	// Game Bub: no commands while init is high. It used to run the setup from power-up on and again
++	// after init fell, so that init could not provide the chip's 200 us wait.
++	if(init) begin
++		reset <= 5'h1f;
++		mode <= MODE_RESET;
++	end
+ 	else if(state == STATE_LAST) begin
+ 		if(reset != 0) begin
+ 			reset <= reset - 5'd1;
+@@ -307,6 +332,9 @@ always @(posedge clk) begin
+ 		{2'b10, MODE_NORMAL, STATE_CONT }: {SDRAM_nRAS, SDRAM_nCAS, SDRAM_nWE} <= CMD_READ;
+ 
+ 		// init
++		// Game Bub: the refreshes (at least 8) the chip wants in its setup, in the slots between the
++		// precharge and the mode set
++		{2'bXX,  MODE_RESET, STATE_START}: {SDRAM_nRAS, SDRAM_nCAS, SDRAM_nWE} <= (!init && reset <= 5'd12) ? CMD_AUTO_REFRESH : CMD_NOP;
+ 		{2'bXX,    MODE_LDM, STATE_START}: {SDRAM_nRAS, SDRAM_nCAS, SDRAM_nWE} <= CMD_LOAD_MODE;
+ 		{2'bXX,    MODE_PRE, STATE_START}: {SDRAM_nRAS, SDRAM_nCAS, SDRAM_nWE} <= CMD_PRECHARGE;
+ 
+@@ -327,15 +355,15 @@ always @(posedge clk) begin
  
  	if(mode == MODE_NORMAL) begin
  		casex(state)
@@ -130,7 +157,7 @@ index d38412f..27aae11 100644
  end
  
  altddio_out
-@@ -351,9 +374,15 @@ altddio_out
+@@ -351,9 +379,15 @@ altddio_out
  )
  sdramclk_ddr
  (
