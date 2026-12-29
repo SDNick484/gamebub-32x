@@ -10,8 +10,8 @@ MiSTer-devel/S32X_MiSTer. The owner does all on-device testing; Claude cannot ru
 every hardware-facing change needs a clear test request for the owner.
 
 `PORTING.md` is the plan and status: fit numbers, simulation results, what replaces the Pocket
-glue, open risks and the M2 steps. **Start there.** Milestones: M1 fit study (this repo's current
-state), M2 Genesis-only bring-up on hardware, then the 32X.
+glue, open risks and the M2 steps. **Start there.** Milestones: M1 fit study (done),
+M2 Genesis-only bring-up on hardware (step 1 built, waiting for its hardware test), then the 32X.
 
 ## Repository layout
 
@@ -23,10 +23,13 @@ rtl/S32X_MiSTer/          Upstream submodule, pinned; patched at build time, nev
 rtl/patches/              Patches to upstream, applied in name order (README lists each)
 rtl/s32x/                 Console wrapper (s32x_system), fb_sram, s32x_sdram_front (from the Pocket)
 rtl/gamebub/compat/       Vivado replacements for the Intel primitives (README)
-synth/                    Out-of-context Vivado flow: synth_s32x.tcl, files.f, s32x_ooc.xdc, lint.sh
+rtl/gamebub/shell/        The console in the Game Bub framework: clocks, host, video, input (README)
+synth/                    Bitstream build: build_bitstream.py, bitstream.tcl, gamebub*.xdc; out-of-context
+                          flow: synth_s32x.tcl, s32x_ooc.xdc; files.f, shell_files.f, lint.sh
 sim/                      Testbenches: sim/run.sh (Questa), sim/run_verilator.sh (smoke runs)
 tools/container/          Build container (Vivado, Questa, Verilator); README
 tools/prepare_upstream.sh Resets the submodule to its pin and applies rtl/patches
+tools/package.py          Built bitstream + metadata -> dist/<core id>/ for the SD card
 build/                    Generated output (gitignored)
 bios/                     Local BIOS dumps for the simulations (gitignored)
 ```
@@ -40,11 +43,16 @@ tools/container/run.sh build                                      # image, once
 tools/container/run.sh synth/lint.sh                              # Verilator lint of the Vivado sources (fast)
 tools/container/run.sh vivado -mode batch -source synth/synth_s32x.tcl   # OOC synthesis -> build/synth/
 tools/container/run.sh env S32X_IMPL=1 vivado -mode batch -source synth/synth_s32x.tcl   # with routing
+tools/container/run.sh synth/build_bitstream.py genesis           # bitstream -> build/bitstream/genesis/
+tools/container/run.sh synth/build_bitstream.py s32x --synth-only # size of the full 32X variant in the shell
+tools/package.py                                                  # SD card folder -> dist/
 tools/container/run.sh sim/run.sh fb_sram                         # Questa bench (fb_sram, sdram, sdram_front, vdp, ...)
+tools/container/run.sh sim/genesis/run.sh                         # Questa: the whole Genesis-only shell, 8 cases
 tools/container/run.sh sim/run_verilator.sh fb_sram               # Verilator smoke run (fb_sram only)
 ```
 
-Questa is the reference simulator; Verilator runs are smoke tests only. Report which one produced
+Benches write into `build/` and some reset the submodule: run several at once only in separate copies of
+the tree. Questa is the reference simulator; Verilator runs are smoke tests only. Report which one produced
 a result.
 
 ## Patch workflow

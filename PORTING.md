@@ -1,9 +1,17 @@
 # Porting the 32X core to Game Bub (rev4)
 
-Status of milestone M1 (fit study): **done, and it fits.** Vivado 2025.2 synthesizes and routes the
-core out of context, timing is met, and the core plus the framework need 123 of 135 RAMB36 at 15-bit
-color. The four Questa benches pass on the vendored Pocket versions and on the Game Bub versions.
-Nothing has run on hardware yet. To reproduce (install the tools first, `tools/container/README.md`):
+Status: **M1 (fit study) is done, and it fits. M2 step 1 (Genesis only) is built, with timing met, and
+waits for its first hardware test.** Nothing has run on hardware yet. The full 32X variant needs 123 of
+135 RAMB36 in the same shell. Section 4 describes the shell and its build.
+
+To build the Genesis-only core and its SD card folder (`dist/`):
+
+```sh
+tools/container/run.sh synth/build_bitstream.py genesis
+tools/package.py
+```
+
+To reproduce the M1 numbers (install the tools first, `tools/container/README.md`):
 
 ```sh
 tools/container/run.sh env S32X_IMPL=1 vivado -mode batch -source synth/synth_s32x.tcl   # build/synth/*.rpt
@@ -30,8 +38,10 @@ So 15-bit color fits, and 12-bit color is a fallback worth 17 RAMB36. If more is
 single saving is the 64 KB 68000 work RAM (16 RAMB36): the MD core's `md_sram_64k` shows it can live
 in the SRAM, which here has room above the save area but shares bandwidth with the framebuffers.
 
-The two halves were synthesized separately and added; the first integrated build (M2) must confirm the
-sum. The framework number is the whole rev 4 top (`top_handheld`), generated from the unmodified
+The two halves were first synthesized separately and added. The integrated builds in the real shell
+(`synth/build_bitstream.py`) confirm the sum: 112 RAMB36 + 22 RAMB18 = **123** for the full 32X variant
+(after synthesis), and 111 RAMB36 + 12 RAMB18 = **117** for Genesis only (routed). The shell itself uses
+no block RAM. The framework number is the whole rev 4 top (`top_handheld`), generated from the unmodified
 framework with the demo core's video port set to 320 x 224 at each depth, and synthesized with the
 framework's own constraints. The demo core itself uses no block RAM.
 
@@ -127,6 +137,19 @@ already did.
 | SH-2 read | 6 | 4.25 | 3.25 | 3.25 |
 | Display read | 8 | 6.25 | 4.25 | 4.25 |
 
+The M2 shell has its own benches, all passing in Questa:
+
+| Bench | What it checks |
+|---|---|
+| `sim/gb_host` | commands, settings, ROM load at the firmware's fastest rate, the read-back check with every kind of damage |
+| `sim/gb_video` | each video mode pixel by pixel in the framework's 320 x 224 frame |
+| `sim/gb_input` | every button in both layouts |
+| `sim/sdram_pins` | patch 0015's pin layer with the shifted chip clock, setup and hold at the chip, fast and slow corner |
+| `sim/genesis` | the whole Genesis-only shell: SDRAM power-up, ROM load, the pad-test ROM's picture for each button and setting, and the red screen for a damaged ROM (8 cases) |
+| `sim/compat_ram` | `dpram_dif` against Intel's altsyncram model, random traffic |
+
+Patch 0015 was also run in lockstep with the previous `sdram.sv`: 143,348 cycles, 0 differences.
+
 Other benches: `sim/system` (and `sim/regress`, which runs it) drives the Game Bub ports, with the SRAM
 model and the Pocket's `s32x_save_ram.sv` as the cart save memory; it needs the BIOS dumps and test
 ROMs, and has not been run here. `sim/save_ram` is unchanged. `sim/memtest` is removed with the
@@ -166,7 +189,39 @@ abort a display read); only the pin layer changed (section 3).
 - `rtl/patches/0014-sh2-case-defaults.patch`: removes the latches Vivado inferred in the SH-2 (section 1),
   inference only.
 
-## 4. Replacing the Pocket glue (M2 plan)
+## 4. The Game Bub shell (M2)
+
+`rtl/gamebub/shell` (files and benches in `rtl/gamebub/README.md`), under the framework's rev 4 board top.
+
+| Host address | Use |
+|---|---|
+| `0x00002000` | write 1: console reset |
+| `0x00002004` | settings: [1:0] region, [2] 3-button pad, [3] second layout, [4] YM3438, [6:5] audio filter |
+| `0x30000000` | cart ROM, up to 8 MB, into SDRAM chip 0 |
+| `0x40000000`, `0x50000000` | reserved for cart saves and the 32X BIOS files |
+| `0xF0000000` | command buffer |
+
+After the ROM is loaded the shell reads it back from the SDRAM and compares a position-dependent sum; the
+console starts only when it matches, and the screen is solid red when it doesn't. So SDRAM trouble shows
+as such, not as a crashing game.
+
+Things to know:
+
+- The firmware sends whole 32-bit words, so the last 1 to 3 bytes of a ROM whose size is not a multiple of
+  4 never reach the core. Seen in the firmware's source; ROM dumps have even sizes, mostly powers of two.
+- The game keeps running while the firmware's menu is open.
+- A PAL-only cart starts in 50 Hz mode with region "Auto". The project is NTSC only and that mode is not
+  tested; region "USA" or "Japan" forces 60 Hz.
+
+SDRAM pins: every pin has its register in the I/O cell, except the shared output enable. The chip gets
+its own MMCM clock, 233.18 degrees (6.03 ns) behind clk_ram, chosen from the routed timing: reads
+have about 0.9 ns of margin on both sides, and the outputs more. The exception is the output enable: the
+framework takes one direction bit for all 16 data pins, so it is a fabric register, and its setup margin
+changes a little with every build. The constraints (`synth/gamebub.xdc`) are the
+data sheet's -6 figures plus the Saturn port's trace allowances; the rev 4 traces are not measured.
+`synth/exception_checks.tcl` fails the build when a constraint matches nothing.
+
+### Replacing the Pocket glue
 
 The Pocket-only parts (`core_top.v`, agg23's loaders and I2S, the PLL) are not ported. Their Game
 Bub counterparts, following the MD core's shell (`chisel/src/megadrive/HandheldMegaDrive.scala`):
@@ -184,7 +239,8 @@ Bub counterparts, following the MD core's shell (`chisel/src/megadrive/HandheldM
 ### M2 steps
 
 1. Genesis only (`GENESIS_ONLY`): MMCM, HostV0 ROM load, VideoV0, AudioV0, InputExtendedV0,
-   SDRAM adapter. Boot a Genesis game on hardware; confirm SDRAM at CL3 and video timing.
+   SDRAM adapter. **Built.** Still to do: boot a Genesis game on hardware; confirm SDRAM at CL3 and video
+   timing.
 2. Add saves (SRAM upper half) and check them across power cycles.
 3. Turn the 32X on: fb_sram on the real SRAM, BIOS loading, the 32X test set from the Pocket's
    `docs/game-matrix.md`. Compare against the Pocket on the same games.
@@ -192,16 +248,17 @@ Bub counterparts, following the MD core's shell (`chisel/src/megadrive/HandheldM
 
 ## 5. Open risks
 
-- **Out-of-context numbers.** Block RAM is the sum of two separate builds, and routed timing has no I/O,
-  clock tree or framework around it. With 12 RAMB36 free and 0.85 ns routed slack, the integrated M2
-  build has to confirm both.
-- **SDRAM and SRAM pins.** Their timing is excluded here. `fb_sram`'s IOB registers and ODDR help the
-  SRAM pins; the SDRAM pins need their own IOB packing in M2.
+- **The full 32X variant is not routed in the shell.** Its block RAM is confirmed there (123), its timing
+  only out of context (0.85 ns routed slack).
+- **SDRAM pins.** Timing is met with assumed trace delays, so only hardware can confirm them. If the
+  read-back check fails there, the clock phase in `gb_clocks.sv` is the first thing to change.
+- **SRAM pins.** Not constrained yet; nothing drives them in the Genesis-only build. `fb_sram`'s IOB
+  registers and ODDR help.
+- **Block RAM addresses from registers with asynchronous reset** (DRC REQP-1839 and 1840, the VDP's
+  counters and FIFO): a console reset can disturb a VRAM or CRAM word. Games write both after a reset.
 - **Vivado accepts what Quartus did.** Use before declaration (`CACHE.sv`, `sdram.sv`, `VDP.sv`) and
   initialized variables inside `always` blocks synthesize with warnings only (Synth 8-6901, 8-10180).
   That the latter power up with their initial values is not checked in the netlist.
-- **`dpram_dif` lane order** follows Altera's documented mapping but is not yet compared against
-  Intel's simulation model.
 - **SRAM bandwidth for saves.** Cart SRAM accesses must share the SRAM with the framebuffers
   without breaking the 6 MCLK SH-2 read deadline; the arbiter is M2 work.
 - **Licensing of the MD core.** Its LICENSE is the GPL-2.0 text with no "or later", while it is
@@ -216,6 +273,6 @@ Bub counterparts, following the MD core's shell (`chisel/src/megadrive/HandheldM
 |---|---|---|
 | armyofgnomes/analogue-pocket-32x @ bf1ca098 | `rtl/s32x/` (s32x_system, fb_sram, s32x_sdram_front, s32x_save_ram), `rtl/patches/0001-0012`, `sim/`, `tools/prepare_upstream.sh`, `tools/gen_bios_mif.py` | GPL-3.0 |
 | MiSTer-devel/S32X_MiSTer @ b438679 | submodule `rtl/S32X_MiSTer`, patched at build time | per file (`NOTICE.txt`) |
-| gamebub-saturn (Florin) | `saturn_sram_fb.sv` pin layer (in `fb_sram.sv`), `gb169/compat/altera_compat.sv` (in `rtl/gamebub/compat/altera_compat.sv`), the `DMAC.sv` fix (in patch 0013), `synth_saturn.tcl` (model for `synth/synth_s32x.tcl`) | GPL-3.0-or-later |
+| gamebub-saturn (Florin) | `saturn_sram_fb.sv` pin layer (in `fb_sram.sv`), `gb169/compat/altera_compat.sv` (in `rtl/gamebub/compat/altera_compat.sv`), the `DMAC.sv` fix (in patch 0013), `synth_saturn.tcl` (model for `synth/synth_s32x.tcl`), the SDRAM pin constraints of `saturn.xdc` (in `synth/gamebub.xdc`) | GPL-3.0-or-later |
 | Gamebub-MegaDrive-Core | design reference only: `md_bram.sv` (model for `s32x_bram.sv`), the shell files for M2 | GPL-2.0 text (see risks) |
 | gamebub/core-example | repo template, `framework/` submodule (unmodified) | CERN-OHL-S-2.0, or GPL-2.0-or-later (used here, for GPL-3.0 compatibility) or CERN-OHL-W-2.0 by `framework/LICENSE` |
