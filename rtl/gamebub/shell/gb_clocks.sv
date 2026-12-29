@@ -1,6 +1,6 @@
 // All clocks of the core, from one MMCM: 50 MHz x 23.625 = 1181.25 MHz VCO.
 module gb_clocks #(
-	parameter real SDRAM_PHASE = 212.727      // degrees of clk_ram, in steps of 360/88 = 4.09
+	parameter real SDRAM_PHASE = 233.182      // degrees of clk_ram, in steps of 360/88 = 4.09
 ) (
 	input  clk_50m,
 	output clk_sys,        // 53.6932 MHz (NTSC MCLK, 0.1 ppm off)

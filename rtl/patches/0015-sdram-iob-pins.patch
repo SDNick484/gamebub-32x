@@ -1,5 +1,5 @@
 diff --git a/rtl/sdram.sv b/rtl/sdram.sv
-index d38412f..b1d48d5 100644
+index d38412f..7a253af 100644
 --- a/rtl/sdram.sv
 +++ b/rtl/sdram.sv
 @@ -22,15 +22,25 @@ module sdram
@@ -125,7 +125,20 @@ index d38412f..b1d48d5 100644
  	else if(state == STATE_LAST) begin
  		if(reset != 0) begin
  			reset <= reset - 5'd1;
-@@ -307,6 +332,9 @@ always @(posedge clk) begin
+@@ -297,7 +322,12 @@ localparam CMD_AUTO_REFRESH    = 3'b001;
+ localparam CMD_LOAD_MODE       = 3'b000;
+ 
+ // SDRAM state machines
++// Game Bub: the address keeps its value between commands. The copy it is kept in is separate from the
++// pin registers: one that also feeds logic can't go into an I/O cell.
++(* KEEP = "TRUE" *) reg [14:0] a_hold = 0;
++reg [14:0] a_next;
+ always @(posedge clk) begin
++	a_next = a_hold;
+ 	if(state == STATE_START) SDRAM_BA <= (mode == MODE_NORMAL) ? ba : 2'b00;
+ 
+ 	sdram_dq_oe <= 0;
+@@ -307,6 +337,9 @@ always @(posedge clk) begin
  		{2'b10, MODE_NORMAL, STATE_CONT }: {SDRAM_nRAS, SDRAM_nCAS, SDRAM_nWE} <= CMD_READ;
  
  		// init
@@ -135,29 +148,31 @@ index d38412f..b1d48d5 100644
  		{2'bXX,    MODE_LDM, STATE_START}: {SDRAM_nRAS, SDRAM_nCAS, SDRAM_nWE} <= CMD_LOAD_MODE;
  		{2'bXX,    MODE_PRE, STATE_START}: {SDRAM_nRAS, SDRAM_nCAS, SDRAM_nWE} <= CMD_PRECHARGE;
  
-@@ -327,15 +355,15 @@ always @(posedge clk) begin
+@@ -327,15 +360,17 @@ always @(posedge clk) begin
  
  	if(mode == MODE_NORMAL) begin
  		casex(state)
 -			STATE_START: SDRAM_A <= a[13:1];
 -			STATE_CONT:  SDRAM_A <= line ? {dqm, 2'b00, a[22:17], 3'd0} : {dqm, 2'b10, a[22:14]};
-+			STATE_START: {SDRAM_DQMH, SDRAM_DQML, SDRAM_A} <= a_dqm(a[13:1]);
-+			STATE_CONT:  {SDRAM_DQMH, SDRAM_DQML, SDRAM_A} <= a_dqm(line ? {dqm, 2'b00, a[22:17], 3'd0} : {dqm, 2'b10, a[22:14]});
++			STATE_START: a_next = a_dqm(a[13:1]);
++			STATE_CONT:  a_next = a_dqm(line ? {dqm, 2'b00, a[22:17], 3'd0} : {dqm, 2'b10, a[22:14]});
  		endcase;
  		// Pocket: the rest of a line read's columns
 -		if(lr_act) SDRAM_A <= {2'b00, lr_col == 3'd7, 1'b0, a[22:17], lr_col};
-+		if(lr_act) {SDRAM_DQMH, SDRAM_DQML, SDRAM_A} <= a_dqm({2'b00, lr_col == 3'd7, 1'b0, a[22:17], lr_col});
++		if(lr_act) a_next = a_dqm({2'b00, lr_col == 3'd7, 1'b0, a[22:17], lr_col});
  	end
 -	else if(mode == MODE_LDM && state == STATE_START) SDRAM_A <= MODE;
 -	else if(mode == MODE_PRE && state == STATE_START) SDRAM_A <= 13'b0010000000000;
 -	else SDRAM_A <= 0;
-+	else if(mode == MODE_LDM && state == STATE_START) {SDRAM_DQMH, SDRAM_DQML, SDRAM_A} <= a_dqm(MODE);
-+	else if(mode == MODE_PRE && state == STATE_START) {SDRAM_DQMH, SDRAM_DQML, SDRAM_A} <= a_dqm(13'b0010000000000);
-+	else {SDRAM_DQMH, SDRAM_DQML, SDRAM_A} <= init ? {2'b11, 13'd0} : a_dqm(0);	// DQM high in the power-up wait
++	else if(mode == MODE_LDM && state == STATE_START) a_next = a_dqm(MODE);
++	else if(mode == MODE_PRE && state == STATE_START) a_next = a_dqm(13'b0010000000000);
++	else a_next = init ? {2'b11, 13'd0} : a_dqm(0);	// DQM high in the power-up wait
++	{SDRAM_DQMH, SDRAM_DQML, SDRAM_A} <= a_next;
++	a_hold <= a_next;
  end
  
  altddio_out
-@@ -351,9 +379,15 @@ altddio_out
+@@ -351,9 +386,15 @@ altddio_out
  )
  sdramclk_ddr
  (

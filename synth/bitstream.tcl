@@ -68,6 +68,8 @@ foreach c [get_clocks] {
     puts "RESULT clock $c: period [get_property PERIOD $c], setup [slack -to $c -delay_type max], hold [slack -to $c -delay_type min]"
 }
 puts "RESULT SDRAM pins out: setup [slack -to [get_ports sdram_*] -delay_type max], hold [slack -to [get_ports sdram_*] -delay_type min]"
+set oe [cells "*/s32x_system/sdram/sdram_dq_oe_reg*"]
+puts "RESULT SDRAM data direction (the one output that is a fabric register): setup [slack -from $oe -to [get_ports sdram_dq*] -delay_type max], hold [slack -from $oe -to [get_ports sdram_dq*] -delay_type min]"
 puts "RESULT SDRAM pins in: setup [slack -from [get_ports sdram_dq*] -delay_type max], hold [slack -from [get_ports sdram_dq*] -delay_type min]"
 
 # The SDRAM's pin registers must be in the I/O cells, or the pin timing changes with every build.

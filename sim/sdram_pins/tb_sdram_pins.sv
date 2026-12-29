@@ -8,7 +8,7 @@
 // real check of the pins is the board timing in synth/gamebub.xdc.
 `timescale 1ns/1ps
 
-module pins_corner #(parameter real T_OUT = 2.0, T_IN = 0.5, PHASE = 212.73, parameter string NAME = "") (output bit finished, output int errors);
+module pins_corner #(parameter real T_OUT = 2.0, T_IN = 0.5, PHASE = 233.18, parameter string NAME = "") (output bit finished, output int errors);
 
 localparam real T_SYS = 18.624, T_RAM = T_SYS / 2;
 reg clk_sys = 0, clk_ram = 0, clk_sdram = 0;
