@@ -1,17 +1,74 @@
 {
 	"settings": [
 		{
+			"id": 0,
+			"label": "Reset",
+			"address": "0x00002000",
+			"type": "action",
+			"value": "0x1"
+		},
+		{
 			"id": 1,
-			"label": "Paddle Color",
-			"address": "0x00001000",
+			"label": "Region (at reset)",
+			"address": "0x00002004",
+			"mask": "0xFFFFFFFC",
 			"type": "list",
 			"items": [
-				{"label": "White", "value": "0xFFFFFF"},
-				{"label": "Red",   "value": "0xFF0000"},
-				{"label": "Green", "value": "0x00FF00"},
-				{"label": "Blue",  "value": "0x0000FF"}
+				{"label": "Auto",  "value": "0x0"},
+				{"label": "USA",   "value": "0x1"},
+				{"label": "Japan", "value": "0x2"}
 			],
-			"default": "0xFFFFFF"
+			"default": "0x0"
+		},
+		{
+			"id": 2,
+			"label": "Controller",
+			"address": "0x00002004",
+			"mask": "0xFFFFFFFB",
+			"type": "list",
+			"items": [
+				{"label": "6 buttons", "value": "0x0"},
+				{"label": "3 buttons", "value": "0x4"}
+			],
+			"default": "0x0"
+		},
+		{
+			"id": 3,
+			"label": "A B C buttons",
+			"address": "0x00002004",
+			"mask": "0xFFFFFFF7",
+			"type": "list",
+			"items": [
+				{"label": "Y B A", "value": "0x0"},
+				{"label": "B A R", "value": "0x8"}
+			],
+			"default": "0x0"
+		},
+		{
+			"id": 4,
+			"label": "FM chip",
+			"address": "0x00002004",
+			"mask": "0xFFFFFFEF",
+			"type": "list",
+			"items": [
+				{"label": "YM2612", "value": "0x0"},
+				{"label": "YM3438", "value": "0x10"}
+			],
+			"default": "0x0"
+		},
+		{
+			"id": 5,
+			"label": "Audio filter",
+			"address": "0x00002004",
+			"mask": "0xFFFFFF9F",
+			"type": "list",
+			"items": [
+				{"label": "Model 1", "value": "0x0"},
+				{"label": "Model 2", "value": "0x20"},
+				{"label": "Minimal", "value": "0x40"},
+				{"label": "None",    "value": "0x60"}
+			],
+			"default": "0x0"
 		}
 	]
 }
