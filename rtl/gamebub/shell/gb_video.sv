@@ -14,7 +14,8 @@
 // decides the left border. After a change of width in mid-frame the first line can be off center, but
 // it still has 320 pixels.
 //
-// While the console is off, black or solid red (bad ROM) frames take the place of its picture.
+// While the console is off, frames of one color take the place of its picture: black, red for a bad ROM, or
+// magenta for a bad SRAM.
 module gb_video (
 	input            clk,
 
@@ -25,7 +26,7 @@ module gb_video (
 	input      [7:0] r, g, b,
 
 	input            console_off,
-	input            red,           // with console_off: red instead of black
+	input            red, blue,     // with console_off: the color
 
 	output reg [4:0] vid_r, vid_g, vid_b,
 	output reg       vid_de,
@@ -53,7 +54,7 @@ always @(posedge clk) begin
 		s_hb  <= (hc >= 12'd2560);
 		s_vb  <= (vc >= 9'd224);
 		s_v30 <= 0;
-		{s_r, s_g, s_b} <= {red ? 5'd31 : 5'd0, 10'd0};
+		{s_r, s_g, s_b} <= {{5{red}}, 5'd0, {5{blue}}};
 	end
 	else begin
 		s_ce  <= ce_pix;

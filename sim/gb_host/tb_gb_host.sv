@@ -21,6 +21,7 @@ reg         en = 0, we = 0, req = 0;
 reg  [31:0] ad = 0, wd = 0;
 wire [31:0] rd, settings;
 wire        dn, c_busy, c_done, c_err, loading, rom_wr, rom_rd, rom_busy, con_reset, con_off, bad;
+wire        bios_wr; wire [12:1] bios_wa; wire [15:0] bios_wd;
 wire [23:0] rom_addr; wire [15:0] rom_wd, dout3;
 
 gb_host dut (
@@ -29,6 +30,7 @@ gb_host dut (
 	.cmd_request(req), .cmd_busy(c_busy), .cmd_done(c_done), .cmd_error(c_err),
 	.rom_loading(loading), .rom_wr(rom_wr), .rom_rd(rom_rd), .rom_addr(rom_addr), .rom_wr_data(rom_wd),
 	.rom_rd_data({dout3[7:0], dout3[15:8]}), .rom_busy(rom_busy),
+	.bios_wr(bios_wr), .bios_wr_addr(bios_wa), .bios_wr_data(bios_wd),
 	.console_reset(con_reset), .console_off(con_off), .rom_bad(bad), .settings(settings)
 );
 
@@ -47,6 +49,24 @@ sdram_model chip (.clk(CK), .cke(CKE), .a(A), .ba(BA), .dq(DQ), .dqm({DQMH, DQML
 
 int errors = 0;
 `define CHECK(c, msg) if (!(c)) begin errors++; $display("%t FAILED: %s", $realtime, msg); end
+
+// The console's BIOS memories: words by address, and every write counted
+logic [15:0] bios[bit [12:1]];
+int n_bios = 0;
+always @(posedge clk) if (bios_wr) begin bios[bios_wa] = bios_wd; n_bios++; end
+
+// A BIOS file as the firmware loads it; then its big-endian words must be in place, each written once
+task automatic bios_file(input int id, input [31:0] base, input int size);
+	bit [7:0] f[] = new[size];
+	int bad_words = 0, n0 = n_bios;
+	foreach (f[i]) f[i] = $urandom;
+	cmd(32'h300, id);
+	for (int i = 0; i < size; i += 4) wr(32'h5000_0000 + base + i, {f[i+3], f[i+2], f[i+1], f[i]});
+	cmd(32'h301, id, size);
+	for (int i = 0; i < size; i += 2) if (bios[12'((base + i) >> 1)] !== {f[i], f[i+1]}) bad_words++;
+	`CHECK(bad_words == 0 && n_bios - n0 == size / 2, $sformatf("BIOS file %0d: %0d wrong words, %0d writes", id, bad_words, n_bios - n0))
+endtask
+task automatic bios_files(); bios_file(1, 32'h1000, 256); bios_file(2, 0, 2048); bios_file(3, 32'h800, 1024); endtask
 
 int worst = 0;
 task automatic access(input bit w, input [31:0] a, input [31:0] d, output [31:0] q);
@@ -110,7 +130,7 @@ initial begin
 	status(2);
 	cmd(32'h100, 0, 0, 1);                              // run before setup
 	cmd(32'h302, 0, 0, 1); cmd(32'h401, 0, 0, 1); cmd(32'h8400, 0, 0, 1); cmd(32'h1234, 0, 0, 1);
-	cmd(32'h300, 1, 0, 1);                              // unknown file
+	cmd(32'h300, 4, 0, 1); cmd(32'h301, 4, 0, 1);       // unknown file
 	`CHECK(!loading, "no load for an unknown file")
 
 	// Registers
@@ -119,7 +139,9 @@ initial begin
 	rdw(32'h2000, q); `CHECK(q == 0, "reset register reads 0")
 	rdw(32'h4000_0010, q); `CHECK(q == 0, "reserved area reads 0")
 	wr(32'h5000_0000, 32'hFFFF_FFFF); wr(32'h3000_0000, 32'h12345678);   // both ignored
-	`CHECK(chip.mem.num() == 0, "nothing written outside a load")
+	`CHECK(chip.mem.num() == 0 && n_bios == 0, "nothing written outside a load")
+	bios_files(); `CHECK(!loading && chip.mem.num() == 0, "BIOS files don't touch the ROM")
+	wr(32'h5000_0000, 32'hFFFF_FFFF); `CHECK(n_bios == 1664, "BIOS closed again")
 	for (int i = 1; i < 8; i++) wr(32'hF000_0000 + 4*i, 32'hA0 + i);
 	for (int i = 1; i < 8; i++) begin rdw(32'hF000_0000 + 4*i, q); `CHECK(q == 32'hA0 + i, "command buffer") end
 
@@ -128,6 +150,7 @@ initial begin
 	`CHECK(worst <= 40, $sformatf("ROM word took %0d clocks (5 MB/s needs 42)", worst))
 	$display("slowest 32-bit ROM word: %0d clocks", worst);
 	load_end(32768);
+	bios_files(); `CHECK(dut.checking, "BIOS files during the ROM check")      // the order in files.json
 	cmd(32'h102); status(3); cmd(32'h100); status(4);
 	`CHECK(dut.checking && con_reset && con_off, "console waits for the check")
 	cmd(32'h200, 1); cmd(32'h200, 0);
@@ -140,6 +163,7 @@ initial begin
 
 	// Reset pulse, halt, run
 	wr(32'h2000, 0); @(posedge clk); `CHECK(!con_reset, "writing 0 does nothing")
+	cmd(32'h300, 2, 0, 1); wr(32'h5000_0000, 0); `CHECK(n_bios == 3328, "no BIOS load while running")
 	wr(32'h2000, 1); repeat (2) @(posedge clk); `CHECK(con_reset && !con_off, "reset pulse")
 	repeat (4000) @(posedge clk); `CHECK(con_reset, "reset pulse lasts")
 	repeat (200) @(posedge clk); `CHECK(!con_reset, "reset pulse ends")

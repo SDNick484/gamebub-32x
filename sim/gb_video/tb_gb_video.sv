@@ -8,7 +8,7 @@ reg clk = 0; always #9.312 clk = ~clk;
 
 // Console: every dot's color encodes its position
 reg ce = 0, hb = 1, vb = 1; reg [7:0] r = 0, g = 0, b = 0;
-bit h40 = 1, v30 = 0; bit [1:0] mix = 0; bit off = 0, red = 0;
+bit h40 = 1, v30 = 0; bit [1:0] mix = 0; bit off = 0, red = 0, blue = 0;
 int line = 0, frame_in = 0;
 function automatic bit [14:0] color(input int x, y); color = {5'(x), 5'(x >> 5) ^ 5'(y >> 5), 5'(y)}; endfunction
 
@@ -34,7 +34,7 @@ initial forever do_line();
 
 wire [4:0] vr, vg, vb_; wire de, ohb, ovb;
 gb_video dut (.clk(clk), .ce_pix(ce), .hblank(hb), .vblank(vb), .v30(v30), .r(r), .g(g), .b(b),
-	.console_off(off), .red(red), .vid_r(vr), .vid_g(vg), .vid_b(vb_), .vid_de(de), .vid_hblank(ohb), .vid_vblank(ovb));
+	.console_off(off), .red(red), .blue(blue), .vid_r(vr), .vid_g(vg), .vid_b(vb_), .vid_de(de), .vid_hblank(ohb), .vid_vblank(ovb));
 
 // Framework
 reg [14:0] fb [0:71679];
@@ -81,7 +81,8 @@ initial begin
 	h40 = 0; check_frame("256, then 320 from line 100", 1);
 	mix = 2; check_frame("256 and 320 on alternate lines", 1);
 	mix = 0; h40 = 1; off = 1; red = 1; check_frame("red screen", 2, 15'h7C00);
-	red = 0; check_frame("console off", 2, 15'h0000);
+	blue = 1; check_frame("magenta screen", 2, 15'h7C1F);
+	blue = 0; red = 0; check_frame("console off", 2, 15'h0000);
 	off = 0; check_frame("console on again", 0);
 	// switching at any moment never writes outside the picture
 	out_of_range = 0;

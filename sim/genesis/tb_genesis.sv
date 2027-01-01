@@ -1,12 +1,15 @@
-// The whole Genesis-only shell (gb_s32x_shell with GENESIS_ONLY), from the framework's side of its
-// ports: a cartridge image goes in through the host port the way the firmware does it, the SDRAM chip
-// model hangs on the split pins, and a model of the framework's framebuffer writer collects the video.
-// No BIOS files are needed: the 32X is not in this build.
+// The whole shell (gb_s32x_shell), from the framework's side of its ports: the files go in through the host
+// port the way the firmware does it, the SDRAM and SRAM chip models hang on the pins, and a model of the
+// framework's framebuffer writer collects the video. With GENESIS_ONLY there is no 32X, SRAM, or BIOS;
+// without it, +bios=<dir> has the three BIOS files.
 //
 // Meant for sim/system/roms/make_padtest.py's ROM, whose backdrop shows pad 1's state.
 // Plusargs: +rom=<file>  +btn=<name> (a button of slot 0, held)  +set=<hex> settings
 //   +want=<hex>  the 15-bit color the whole picture must have  +corrupt (flip a bit in the SDRAM)
 //   +frames=<n>  frames to wait for (default 2: the first whole one from the console)
+// With the 32X: +sram_bad (a data line of the SRAM stuck)  +stop_ms=<n> end then, with a picture of every frame
+//   +host_bytes=<n> load only that much of the ROM through the host port and put the rest into the SDRAM model
+//   (a 3 MB game takes too long)  +sig=<n> print the signatures of the first n BIOS reads, as tb_system does
 `timescale 1ns/1ps
 
 module tb_genesis;
@@ -35,7 +38,17 @@ bit  [11:0] btn1 = '1;        // slot 1: empty, but with garbage on its buttons
 	.input_slots_``n``_analog_rightX(8'd0), .input_slots_``n``_analog_rightY(8'd0), \
 	.input_slots_``n``_analog_leftTrigger(8'd0), .input_slots_``n``_analog_rightTrigger(8'd0),
 
+`ifndef GENESIS_ONLY
+wire [17:0] sa; wire [15:0] sdo, sdi; wire s_ce, s_we, s_oe, s_dir; wire [1:0] s_mask;
+bit sram_bad; initial sram_bad = $test$plusargs("sram_bad");
+gb_sram_model sram (.address(sa), .ceN(s_ce), .weN(s_we), .oeN(s_oe), .writeMaskN(s_mask), .dataOut(sdo), .dataDir(s_dir), .dataIn(sdi));
+// The bench tests few words in the power-up check; sim/sram_check runs all of them
+gb_s32x_shell #(.SRAM_CHECK_BITS(10)) dut (
+	.sram_ceN(s_ce), .sram_weN(s_we), .sram_oeN(s_oe), .sram_writeMaskN(s_mask), .sram_address(sa),
+	.sram_dataIn(sdi & ~(16'(sram_bad) << 3)), .sram_dataOut(sdo), .sram_dataDir(s_dir),
+`else
 gb_s32x_shell dut (
+`endif
 	.clock(clk), .reset(reset), .clocks_clockIn50M(clk50), .clocks_clockOutSystem(clk),
 	.clocks_clockOutDisplay(), .clocks_clockOutSpi(), .clocks_locked(locked),
 	.video_data_r(vr), .video_data_g(vg), .video_data_b(vb), .video_dataEnable(de), .video_vblank(vblank), .video_hblank(hblank),
@@ -81,13 +94,20 @@ end
 
 // Framework: framebuffer writer
 reg [14:0] fb [0:71679];
+int stop_ms = 0; initial void'($value$plusargs("stop_ms=%d", stop_ms));
+task automatic dump(input string path);
+	int f = $fopen(path, "wb");
+	$fwrite(f, "P6\n320 224\n255\n");
+	foreach (fb[i]) $fwrite(f, "%c%c%c", {fb[i][14:10], 3'd0}, {fb[i][9:5], 3'd0}, {fb[i][4:0], 3'd0});
+	$fclose(f);
+endtask
 int X = 0, Y = 0, n_px = 0, px_frame = 0, frames = 0, outside = 0;
 reg vbl_d = 1, hbl_d = 0;
 always @(posedge clk) begin
 	vbl_d <= vblank; hbl_d <= hblank;
 	if (de) begin n_px++; if (Y > 223 || X > 319 || vblank || hblank) outside++; else fb[Y*320 + X] = {vr, vg, vb}; end
 	if (vblank) begin X = 0; Y = 0; end else if (hblank) begin if (!hbl_d) begin X = 0; Y++; end end else if (de) X++;
-	if (vblank && !vbl_d) begin frames++; px_frame = n_px; n_px = 0; end
+	if (vblank && !vbl_d) begin frames++; px_frame = n_px; n_px = 0; if (stop_ms != 0) dump($sformatf("frame_%0d.ppm", frames)); end
 end
 
 // Firmware
@@ -111,7 +131,46 @@ task automatic wait_status(input [31:0] want);
 	`CHECK(q == want, $sformatf("status %0d within 100 ms", want))
 endtask
 
+`ifndef GENESIS_ONLY
+string bios_dir;
+task automatic bios_file(input int id, input string file, input [31:0] base, input int size);
+	bit [7:0] b[] = new[size];
+	int f = $fopen({bios_dir, "/", file}, "rb");
+	if (!f) begin $display("can't open %s/%s", bios_dir, file); $display("FAIL"); $finish; end
+	`CHECK($fread(b, f) == size, {file, ": size"}) $fclose(f);
+	cmd(32'h300, id);
+	for (int i = 0; i < size; i += 4) wr(32'h5000_0000 + base + i, {b[i+3], b[i+2], b[i+1], b[i]});
+	cmd(32'h301, id, size);
+endtask
+
+// BIOS read signatures and the 32X's activity, as in sim/system/tb_system.sv
+`define IF32 dut.s32x_system.S32X.s32x_if
+int n_sh = 0, n_md = 0, n_fbw = 0, sig = 0; bit [31:0] sig_sh = 0, sig_md = 0;
+initial void'($value$plusargs("sig=%d", sig));
+reg [10:0] sh_d = 0; reg [6:0] md_d = 0; reg [1:0] fbw_d = 0; reg aden_d = 0;
+always @(posedge clk) begin
+	sh_d <= `IF32.shrom.address; md_d <= `IF32.mdrom.address;
+	if (sh_d != `IF32.shrom.address && !dut.con_reset && n_sh < sig) begin
+		n_sh++; sig_sh = sig_sh * 32'd1000003 ^ {5'd0, `IF32.shrom.address, `IF32.shrom.q};
+		if (n_sh == sig) $display("%0.1f ms: BIOS read signature: SH-2 first %0d reads %08h", $realtime / 1e6, sig, sig_sh);
+	end
+	if (md_d != `IF32.mdrom.address && !dut.con_reset && n_md < sig) begin
+		n_md++; sig_md = sig_md * 32'd1000003 ^ {9'd0, `IF32.mdrom.address, `IF32.mdrom.q};
+		if (n_md == sig) $display("%0.1f ms: BIOS read signature: 68K first %0d reads %08h", $realtime / 1e6, sig, sig_md);
+	end
+	fbw_d <= {|dut.s32x_system.FB1_WE, |dut.s32x_system.FB0_WE};
+	if (!dut.fbt_on && ((|dut.s32x_system.FB1_WE && !fbw_d[1]) || (|dut.s32x_system.FB0_WE && !fbw_d[0]))) begin
+		n_fbw++; if (n_fbw == 1) $display("%0.1f ms: first 32X framebuffer write", $realtime / 1e6);
+	end
+	aden_d <= dut.s32x_system.s32x_aden;
+	if (dut.s32x_system.s32x_aden && !aden_d) $display("%0.1f ms: 32X on", $realtime / 1e6);
+end
+always begin #10ms; $display("%0.0f ms: frame %0d, 68K at %06h, BIOS reads SH-2 %0d 68K %0d, framebuffer writes %0d",
+	$realtime / 1e6, frames, {dut.s32x_system.gen.M68K_A, 1'b0}, n_sh, n_md, n_fbw); end
+`endif
+
 reg [7:0] rom [0:4194303];
+int host_n;
 int n, fd, want, frames_max = 2, bad = 0, set = 0;
 string path, name;
 string names[12] = '{"a", "b", "x", "y", "up", "down", "left", "right", "l1", "r1", "start", "select"};
@@ -123,12 +182,23 @@ initial begin
 	n = $fread(rom, fd); $fclose(fd);
 	wait (locked); @(negedge reset); @(posedge clk);
 	wait_status(2); $display("ready for setup at %0.1f us", $realtime / 1000.0);
+	host_n = n; void'($value$plusargs("host_bytes=%d", host_n));
+	for (int w = host_n / 2; w < n / 2; w++) chip.mem[{w[23:22], w[12:0], 1'b0, w[21:13]}] = {rom[2*w], rom[2*w + 1]};
 	cmd(32'h300, 0);
-	for (int i = 0; i + 4 <= n; i += 4) wr(32'h3000_0000 + i, {rom[i+3], rom[i+2], rom[i+1], rom[i]});
+	for (int i = 0; i + 4 <= host_n; i += 4) wr(32'h3000_0000 + i, {rom[i+3], rom[i+2], rom[i+1], rom[i]});
 	if ($test$plusargs("corrupt")) chip.mem[{2'd0, 13'h123, 10'd0}] ^= 16'h0010;
-	cmd(32'h301, 0, n);
+	cmd(32'h301, 0, host_n);
+	if (host_n != n) force dut.s32x_system.rom_sz = 24'(n);
+`ifndef GENESIS_ONLY
+	if (!$value$plusargs("bios=%s", bios_dir)) begin $display("no +bios"); $finish; end
+	// The order of files.json: after the ROM, while it is being checked
+	bios_file(1, "32X_G_BIOS.BIN", 32'h1000, 256);
+	bios_file(2, "32X_M_BIOS.BIN", 32'h0000, 2048);
+	bios_file(3, "32X_S_BIOS.BIN", 32'h0800, 1024);
+`endif
 	wr(32'h2004, set);
 	cmd(32'h102); wait_status(3); cmd(32'h100); cmd(32'h200, 1); wait_status(4);
+	if (stop_ms != 0) #(stop_ms * 1ms - $realtime * 1ns);
 	wait (frames >= frames_max); @(posedge clk);
 	$display("%0d frames, last one %0d pixels, center color %04h", frames, px_frame, fb[112*320 + 160]);
 	`CHECK(dut.host.rom_bad === ($test$plusargs("corrupt") ? 1'b1 : 1'b0), "ROM check result")
@@ -137,11 +207,15 @@ initial begin
 		foreach (fb[i]) if (fb[i] !== 15'(want)) bad++;
 		`CHECK(bad == 0, $sformatf("%0d pixels are not %04h", bad, want))
 	end
+`ifndef GENESIS_ONLY
+	`CHECK(dut.sram_done && dut.sram_bad === sram_bad, "SRAM check result")
+	`CHECK(sram.errors == 0, "SRAM model errors")
+	if (n_fbw != 0) $display("%0d framebuffer writes", n_fbw);
+`endif
 	`CHECK(chip.errors == 0, "SDRAM model errors") `CHECK(!core_req, "no core commands")
-	fd = $fopen("frame.ppm", "wb"); $fwrite(fd, "P6\n320 224\n255\n");
-	foreach (fb[i]) $fwrite(fd, "%c%c%c", {fb[i][14:10], 3'd0}, {fb[i][9:5], 3'd0}, {fb[i][4:0], 3'd0}); $fclose(fd);
+	dump("frame.ppm");
 	if (errors == 0) $display("PASS"); else $display("FAIL");
 	$finish;
 end
-initial begin #400ms; $display("HANG: %0d frames", frames); $display("FAIL"); $finish; end
+initial begin #400ms; wait (stop_ms == 0); $display("HANG: %0d frames", frames); $display("FAIL"); $finish; end
 endmodule
