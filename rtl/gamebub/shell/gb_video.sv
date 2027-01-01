@@ -14,6 +14,9 @@
 // decides the left border. After a change of width in mid-frame the first line can be off center, but
 // it still has 320 pixels.
 //
+// With the 32X on, hblank comes from its VDP, which holds it high through the whole vertical blanking: there is
+// no edge before the first visible line. There the end of vblank, still inside hblank, takes its place.
+//
 // While the console is off, frames of one color take the place of its picture: black, red for a bad ROM, or
 // magenta for a bad SRAM.
 module gb_video (
@@ -74,7 +77,7 @@ reg [7:0] skip = 0;         // lines still to skip at the top (240-line mode)
 reg [7:0] y = 0;            // lines written
 reg       line_on = 0;
 reg [5:0] cnt = 0;
-reg       hb_d = 1;
+reg       hb_d = 1, vb_d = 1;
 
 always @(posedge clk) begin
 	vid_de <= 0;
@@ -82,6 +85,7 @@ always @(posedge clk) begin
 	if (vid_de) x <= x + 1'd1;
 	cnt <= cnt + 1'd1;
 	hb_d <= s_hb;
+	vb_d <= s_vb;
 
 	case (state)
 	LINE: begin
@@ -92,12 +96,12 @@ always @(posedge clk) begin
 				{vid_r, vid_g, vid_b} <= {s_r, s_g, s_b};
 			end
 		end
-		if (s_hb && !hb_d) state <= FILL;
+		if (s_hb && (!hb_d || (vb_d && !s_vb))) state <= FILL;
 	end
 	FILL: begin                                     // black up to 320
 		if (line_on && x + 9'(vid_de) < WIDTH) vid_de <= 1;
 		else if (!vid_de) begin
-			narrow <= (dots <= 9'd256);
+			if (dots != 0) narrow <= (dots <= 9'd256);     // keep it through a vertical blanking without dots
 			if (line_on) y <= y + 1'd1;
 			vid_hblank <= line_on;
 			cnt <= 0;

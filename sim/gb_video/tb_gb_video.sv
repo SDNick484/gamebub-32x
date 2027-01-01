@@ -8,6 +8,7 @@ reg clk = 0; always #9.312 clk = ~clk;
 
 // Console: every dot's color encodes its position
 reg ce = 0, hb = 1, vb = 1; reg [7:0] r = 0, g = 0, b = 0;
+bit held = 0;      // hblank stays high through the vertical blanking, as the 32X VDP's does
 bit h40 = 1, v30 = 0; bit [1:0] mix = 0; bit off = 0, red = 0, blue = 0;
 int line = 0, frame_in = 0;
 function automatic bit [14:0] color(input int x, y); color = {5'(x), 5'(x >> 5) ^ 5'(y >> 5), 5'(y)}; endfunction
@@ -21,7 +22,7 @@ task automatic do_line();
 	if (mix == 2 && line >= 100 && line[0]) wide = !h40;      // changes on every line
 	act = wide ? 320 : 256; div = wide ? 8 : 10; total = wide ? 420 : 342;
 	for (int d = 0; d < total; d++) begin
-		hb <= (d >= act);
+		hb <= (d >= act) || (held && line >= lines);
 		if (d == act - 16) vb <= (line + 1 >= lines && line + 1 < 262);
 		{r, g, b} <= {color(d, line)[14:10], 3'd5, color(d, line)[9:5], 3'd2, color(d, line)[4:0], 3'd7};
 		ce <= 1; @(posedge clk); ce <= 0;
@@ -77,7 +78,11 @@ initial begin
 	h40 = 0; check_frame("256 x 224", 0);
 	v30 = 1; check_frame("256 x 240", 0);
 	h40 = 1; check_frame("320 x 240", 0);
-	v30 = 0; mix = 1; check_frame("320, then 256 from line 100", 1);
+	held = 1; check_frame("320 x 240, 32X blanking", 0);
+	h40 = 0; check_frame("256 x 240, 32X blanking", 0);
+	v30 = 0; check_frame("256 x 224, 32X blanking", 0);
+	h40 = 1; check_frame("320 x 224, 32X blanking", 0);
+	held = 0; mix = 1; check_frame("320, then 256 from line 100", 1);
 	h40 = 0; check_frame("256, then 320 from line 100", 1);
 	mix = 2; check_frame("256 and 320 on alternate lines", 1);
 	mix = 0; h40 = 1; off = 1; red = 1; check_frame("red screen", 2, 15'h7C00);
