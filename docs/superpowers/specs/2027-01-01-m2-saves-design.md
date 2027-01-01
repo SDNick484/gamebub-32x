@@ -67,6 +67,18 @@ layout (an emulator's 8 KB file, for example) would load as garbage, and the gam
 `exact_size` the firmware names the file on its error screen and leaves it alone. A missing file still works. The cost:
 a file cut short by a power loss blocks that game until it is removed from the card. MiSTer and the Pocket write 64 KB.
 
+## Changed while building (after the approval)
+
+The final review found two ways to destroy a good save. Both are fixed in the same PR:
+
+- **Saves of Mega Drive cores are refused.** They have the same name and size as ours, but another layout. Loaded
+  here, the game would find damaged data and overwrite it. Such a file now fails at `FILE_WRITE_END`, so the game
+  doesn't start and the file stays as it is.
+- **The EEPROM of the 24C02 carts works now (patch 0016).** In upstream's model a standard read wrote into the memory,
+  which did no lasting harm as long as nothing was saved. The patch follows the data sheets, adds the 512 bytes of the
+  Genesis NBA Jam TE (so the LUT RAM has 512 bytes), and lets the chip answer through the 32X's bank. It changes `cart.sv`
+  and the EEPROM model only.
+
 ## Known limits
 
 - The save reaches the card only on exit or power-off from the menu. A hard power cut loses everything
