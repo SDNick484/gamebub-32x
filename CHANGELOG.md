@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- Cartridge saves, for games with battery-backed memory or a serial EEPROM: a 64 KB `.sav` file next to the game, in
+  MiSTer's format. It is written when you leave the game or power off from the menu.
+
 ## [0.2.0] - 2027-01-01
 
 First release, for Game Bub rev 4 with firmware 1.1.0 or later.

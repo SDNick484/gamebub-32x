@@ -6,8 +6,8 @@ add-on for it, Genesis / Mega Drive games.
 It is a port of [S32X_MiSTer](https://github.com/MiSTer-devel/S32X_MiSTer) by Sergey Dvodnenko (srg320) and
 others, by way of the [Analogue Pocket port](https://github.com/armyofgnomes/analogue-pocket-32x).
 
-> **Saves don't work yet.** Games run, but nothing you save in a game is kept when you leave the core or turn
-> the power off. Saves are planned for the next version.
+> **Leave the game or power off from the menu to keep a save.** That is when it is written to the card. After a
+> pulled battery, the card still has the save from before you started.
 
 ## What you need
 
@@ -57,6 +57,18 @@ To update, replace the folder and add the BIOS files again.
 The core's menu has the button layout, a 3-button pad for games that don't accept the 6-button one, the region
 (applied at reset), the FM chip, the audio filter, and Reset.
 
+## Saves
+
+A game that saves on its cartridge gets a file next to it with the same name and the extension `.sav`:
+`Game.32x` and `Game.sav`. It is written when you leave the game or power off from the menu, and only if the game
+wrote to its save memory.
+
+- The file is 64 KB, the same as MiSTer's: copy a MiSTer save next to the game under the game's name. A file of
+  another size is refused with a message, and left as it is.
+- Two games with the same name share one save, so don't keep `Game.md` and `Game.32x` in the same folder.
+- Don't cut the power while the Game Bub is leaving a game or powering off: the file is being written.
+- Keep copies of saves that matter to you.
+
 ## What has been tested
 
 On one rev 4 with firmware 1.1.0: Kolibri, Knuckles' Chaotix, Star Wars Arcade, the homebrew
@@ -66,7 +78,7 @@ correct. Most of the 32X library has not been tried yet, so reports are welcome:
 
 Known limits:
 
-- No saves (see above), and no save states.
+- No save states. Cartridge saves are new, and not yet tested on many games.
 - NTSC (60 Hz) only. A Europe-only game can start in an untested 50 Hz mode: set the region to USA or Japan.
 - The Dock has not been tested.
 - No Sega CD, so no 32X CD games.
