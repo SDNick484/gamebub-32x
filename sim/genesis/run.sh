@@ -4,7 +4,7 @@
 #        sim/genesis/run.sh +rom=<file> [+frames=N] ...   one run of your own (frame in frame.ppm)
 # VARIANT=genesis (default): the Genesis-only build with the pad-test ROM. Needs no BIOS.
 # VARIANT=s32x: with the 32X. Needs bios/32X_{G,M,S}_BIOS.BIN and roms/Kolibri*.32x (or KOLIBRI=<path>), whose
-#   start must give the BIOS read signatures of sim/regress. About as long as sim/regress; STOP_MS=<n> runs
+#   start must give the 68K and master SH-2 signatures of sim/regress/golden.txt. About as long as sim/regress; STOP_MS=<n> runs
 #   Kolibri longer. ../bios has the files as they are, ../bios_fast sim/system's FAST_BIOS shortcuts.
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/../.." && pwd)
@@ -76,16 +76,16 @@ else
     run_case x          $rom +bios=../bios +btn=l1 +want=7C00 &
     run_case bad_rom    $rom +bios=../bios +corrupt +want=7C00 &
     run_case bad_sram   $rom +bios=../bios +sram_bad +want=7C1F &
-    run_case kolibri    "+rom=$kolibri" +bios=../bios_fast +host_bytes=32768 +sig=20000 +stop_ms=${STOP_MS:-62} &
+    run_case kolibri    "+rom=$kolibri" +bios=../bios_fast +host_bytes=32768 +sig=20000 +want_fb +stop_ms=${STOP_MS:-72} &
 fi
 wait
 fail=0
 for d in case_*; do
     if grep -q '^# PASS' "$d/sim.log"; then res=PASS; else res=FAIL; fail=1; fi
     if [ "$d" = case_kolibri ]; then
-        for s in "kolibri_68k 68K" "kolibri_sh2 SH-2"; do
-            want=$(awk -v k="${s% *}" '$1==k {print $2}' "$repo/sim/regress/golden.txt")
-            grep -q "signature: ${s#* } first 20000 reads $want" "$d/sim.log" || { res=FAIL; fail=1; echo "no $s signature $want"; }
+        for s in "kolibri_68k 68K first 20000" "kolibri_master master SH-2 first 100"; do
+            want=$(awk -v k="${s%% *}" '$1==k {print $2}' "$repo/sim/regress/golden.txt")
+            grep -q "signature: ${s#* } reads $want" "$d/sim.log" || { res=FAIL; fail=1; echo "no signature: $s reads $want"; }
         done
     fi
     echo "$res ${d#case_}: $(grep -E 'center color' "$d/sim.log" | sed 's/^# //')"

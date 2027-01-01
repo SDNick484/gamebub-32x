@@ -9,7 +9,7 @@
 //   +frames=<n>  frames to wait for (default 2: the first whole one from the console)
 // With the 32X: +sram_bad (a data line of the SRAM stuck)  +stop_ms=<n> end then, with a picture of every frame
 //   +host_bytes=<n> load only that much of the ROM through the host port and put the rest into the SDRAM model
-//   (a 3 MB game takes too long)  +sig=<n> print the signatures of the first n BIOS reads, as tb_system does
+//   (a 3 MB game takes too long)  +want_fb (the 32X must write its framebuffers)  +sig=<n> print the BIOS read signatures, the 68K's over n reads
 `timescale 1ns/1ps
 
 module tb_genesis;
@@ -132,27 +132,39 @@ task automatic wait_status(input [31:0] want);
 endtask
 
 `ifndef GENESIS_ONLY
+// The console must wait for the SRAM check, which owns fb_sram's ports until then
+bit early = 0;
+always @(posedge clk) if (!dut.sram_done && !(dut.con_reset && dut.con_off) && !early) begin early = 1; `CHECK(0, "console waits for the SRAM check") end
 string bios_dir;
+reg [7:0] bios [0:8191];          // the files at their host addresses, minus 0x50000000
 task automatic bios_file(input int id, input string file, input [31:0] base, input int size);
 	bit [7:0] b[] = new[size];
 	int f = $fopen({bios_dir, "/", file}, "rb");
 	if (!f) begin $display("can't open %s/%s", bios_dir, file); $display("FAIL"); $finish; end
 	`CHECK($fread(b, f) == size, {file, ": size"}) $fclose(f);
+	foreach (b[i]) bios[base + i] = b[i];
 	cmd(32'h300, id);
 	for (int i = 0; i < size; i += 4) wr(32'h5000_0000 + base + i, {b[i+3], b[i+2], b[i+1], b[i]});
 	cmd(32'h301, id, size);
 endtask
 
-// BIOS read signatures and the 32X's activity, as in sim/system/tb_system.sv
+// What the BIOS memories return, on every clock, against the files; signatures of the BIOS reads' order: the
+// 68K's as in sim/system/tb_system.sv, and the addresses the master SH-2 reads. (tb_system's SH-2 signature
+// covers both SH-2s' bus cycles. Their order changes with the moment the console starts, so it can't be used.)
 `define IF32 dut.s32x_system.S32X.s32x_if
-int n_sh = 0, n_md = 0, n_fbw = 0, sig = 0; bit [31:0] sig_sh = 0, sig_md = 0;
+int n_sh = 0, n_md = 0, n_fbw = 0, n_wrong = 0, sig = 0; bit [31:0] sig_sh = 0, sig_md = 0;
 initial void'($value$plusargs("sig=%d", sig));
-reg [10:0] sh_d = 0; reg [6:0] md_d = 0; reg [1:0] fbw_d = 0; reg aden_d = 0;
+reg [10:0] sh_d = 0; reg [6:0] md_d = 0; reg [1:0] fbw_d = 0; reg aden_d = 0, ms_d = 0;
+wire       ms_read = !`IF32.SHCS0M_N && `IF32.SHA[17:14] == 0;
 always @(posedge clk) begin
-	sh_d <= `IF32.shrom.address; md_d <= `IF32.mdrom.address;
-	if (sh_d != `IF32.shrom.address && !dut.con_reset && n_sh < sig) begin
-		n_sh++; sig_sh = sig_sh * 32'd1000003 ^ {5'd0, `IF32.shrom.address, `IF32.shrom.q};
-		if (n_sh == sig) $display("%0.1f ms: BIOS read signature: SH-2 first %0d reads %08h", $realtime / 1e6, sig, sig_sh);
+	sh_d <= `IF32.shrom.address; md_d <= `IF32.mdrom.address; ms_d <= ms_read;
+	if (!dut.con_reset) begin
+		if (sh_d < 11'h600 && `IF32.shrom.q !== {bios[{1'b0, sh_d, 1'b0}], bios[{1'b0, sh_d, 1'b1}]}) n_wrong++;
+		if (`IF32.mdrom.q !== {bios[{5'h10, md_d, 1'b0}], bios[{5'h10, md_d, 1'b1}]}) n_wrong++;
+	end
+	if (ms_read && (!ms_d || sh_d != `IF32.shrom.address) && !dut.con_reset && n_sh < 100) begin
+		n_sh++; sig_sh = sig_sh * 32'd1000003 ^ `IF32.shrom.address;
+		if (n_sh == 100 && sig != 0) $display("%0.1f ms: BIOS read signature: master SH-2 first 100 reads %08h", $realtime / 1e6, sig_sh);
 	end
 	if (md_d != `IF32.mdrom.address && !dut.con_reset && n_md < sig) begin
 		n_md++; sig_md = sig_md * 32'd1000003 ^ {9'd0, `IF32.mdrom.address, `IF32.mdrom.q};
@@ -165,7 +177,7 @@ always @(posedge clk) begin
 	aden_d <= dut.s32x_system.s32x_aden;
 	if (dut.s32x_system.s32x_aden && !aden_d) $display("%0.1f ms: 32X on", $realtime / 1e6);
 end
-always begin #10ms; $display("%0.0f ms: frame %0d, 68K at %06h, BIOS reads SH-2 %0d 68K %0d, framebuffer writes %0d",
+always begin #10ms; $display("%0.0f ms: frame %0d, 68K at %06h, BIOS reads master SH-2 %0d 68K %0d, framebuffer writes %0d",
 	$realtime / 1e6, frames, {dut.s32x_system.gen.M68K_A, 1'b0}, n_sh, n_md, n_fbw); end
 `endif
 
@@ -209,7 +221,9 @@ initial begin
 	end
 `ifndef GENESIS_ONLY
 	`CHECK(dut.sram_done && dut.sram_bad === sram_bad, "SRAM check result")
+	`CHECK(n_wrong == 0, $sformatf("%0d clocks with wrong BIOS data", n_wrong))
 	`CHECK(sram.errors == 0, "SRAM model errors")
+	if ($test$plusargs("want_fb")) `CHECK(n_fbw != 0, "32X framebuffer writes")
 	if (n_fbw != 0) $display("%0d framebuffer writes", n_fbw);
 `endif
 	`CHECK(chip.errors == 0, "SDRAM model errors") `CHECK(!core_req, "no core commands")
