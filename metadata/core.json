@@ -5,6 +5,8 @@
 		"name": "Sega 32X",
 		"author": "SDNick484",
 		"version": "0.2.0",
+		"description": "Sega 32X and Genesis / Mega Drive. Needs the three 32X BIOS files in the core's folder. Saves are not supported yet.",
+		"url": "https://github.com/SDNick484/gamebub-32x",
 		"license": "GPL-3.0"
 	},
 	"bitstreams": [

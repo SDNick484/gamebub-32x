@@ -31,6 +31,7 @@ sim/                      Testbenches: sim/run.sh (Questa), sim/run_verilator.sh
 tools/container/          Build container (Vivado, Questa, Verilator); README
 tools/prepare_upstream.sh Resets the submodule to its pin and applies rtl/patches
 tools/package.py          Built bitstream + metadata -> dist/<variant>/<core id>/ for the SD card
+README.md, CHANGELOG.md   For users; the version is in metadata/core.json and the changelog
 build/                    Generated output (gitignored)
 bios/                     Local BIOS dumps for the simulations (gitignored)
 ```
@@ -47,6 +48,7 @@ tools/container/run.sh env S32X_IMPL=1 vivado -mode batch -source synth/synth_s3
 tools/container/run.sh synth/build_bitstream.py s32x              # bitstream -> build/bitstream/s32x/ (--synth-only: size)
 tools/container/run.sh synth/build_bitstream.py genesis           # the same without the 32X, for debugging
 tools/package.py --with-bios                                      # SD card folder -> dist/s32x/ (never publish it)
+tools/package.py --release                                        # zip for a GitHub release, no BIOS -> dist/release/
 tools/container/run.sh sim/run.sh fb_sram                         # Questa bench (fb_sram, sdram, sdram_front, vdp, gb_save, ...)
 tools/container/run.sh sim/genesis/run.sh                         # Questa: the whole Genesis-only shell, 10 cases
 tools/container/run.sh env VARIANT=s32x sim/genesis/run.sh        # Questa: the whole shell with the 32X, 7 cases (needs bios/, roms/)
