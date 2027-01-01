@@ -1,0 +1,131 @@
+diff --git a/rtl/CART/EEPROM_24CXX.sv b/rtl/CART/EEPROM_24CXX.sv
+index fa17056..61ad343 100644
+--- a/rtl/CART/EEPROM_24CXX.sv
++++ b/rtl/CART/EEPROM_24CXX.sv
+@@ -78,15 +78,16 @@ module EPPROM_24CXX
+ 			stop <= 0;
+ 			cont <= 0;
+ 			if (en) begin
+-				if (sda_fall && scl_high && !run && !prestart) begin
++				if (sda_fall && scl_high && !prestart) begin	//also a repeated start
+ 					prestart <= 1;
+-				end else if (scl_fall && !run && prestart) begin
++				end else if (scl_fall && prestart) begin
+ 					prestart <= 0;
+ 					start <= 1;
+ 					run <= 1;
+ 					bit_cnt <= 4'h7;
+ 				end
+ 				
++				if (sda_rise && scl_high) prestart <= 0;	//a stop, with no clock after the start
+ 				if (sda_rise && scl_high && run) begin
+ 					stop <= 1;
+ 					run <= 0;
+@@ -94,7 +95,7 @@ module EPPROM_24CXX
+ 					mack <= 0;
+ 				end
+ 				
+-				if ((scl_rise || scl_fall) && run) cont <= 1;
++				if (scl_fall && run && !prestart) cont <= 1;	//a whole bit, not the start of a repeated start
+ 				
+ 				if (scl_rise && run) begin
+ 					if (!bit_cnt[3]) begin
+@@ -102,6 +103,8 @@ module EPPROM_24CXX
+ 					end else begin
+ 						mack <= sda_i;
+ 					end
++				end else if (scl_fall && prestart) begin
++					sack <= 0;
+ 				end else if (scl_fall && run) begin
+ 					bit_cnt <= bit_cnt - 4'h1;
+ 					if (!bit_cnt[3]) begin
+@@ -115,7 +118,7 @@ module EPPROM_24CXX
+ 		end
+ 	end
+ 	
+-	assign sda_o = state == ADR_7BIT || state == WRITE ? ~sack : 
++	assign sda_o = state == ADR_7BIT || state == ADR_DEV || state == ADR_8BIT || state == WRITE ? ~sack :
+ 	               state == READ                       ? (dout[bit_cnt[2:0]] | bit_cnt[3]) :
+ 						1'b1;
+ 	
+@@ -152,9 +155,10 @@ module EPPROM_24CXX
+ 				ADR_DEV: begin
+ 					ack_old <= sack;
+ 					if (!sack && ack_old) begin
+-						addr[10:8] <= din[2:0];
++						addr[10:8] <= din[3:1];
+ 						rw <= din[0];
+ 						if (din[0]) begin
++							read <= 1;
+ 							state <= READ;
+ 						end else begin
+ 							state <= ADR_8BIT;
+@@ -188,7 +192,6 @@ module EPPROM_24CXX
+ 				end
+ 				
+ 				START_CHK: begin
+-					if (start) state <= ADR_DEV;
+ 					if (cont) state <= WRITE;
+ 				end
+ 				
+@@ -214,6 +217,10 @@ module EPPROM_24CXX
+ 				end
+ 			endcase
+ 			
++			if (start) begin
++				ack_old <= 0;
++				state <= mode == 2'd0 ? ADR_7BIT : ADR_DEV;
++			end
+ 			if (stop) begin
+ 				state <= IDLE;
+ 			end
+diff --git a/rtl/CART/cart.sv b/rtl/CART/cart.sv
+index 4aeb1a6..6735410 100644
+--- a/rtl/CART/cart.sv
++++ b/rtl/CART/cart.sv
+@@ -103,30 +103,41 @@ module CART
+ 	wire        EEPROM_RAM_WE;
+ 	wire  [7:0] EEPROM_RAM_Q;
+ 	reg         EEPROM_BANK;
++	//The cart has no A22, A23: the 32X's bank at 900000 reaches the EEPROM too. Maps 1xxx: 200000-2FFFFF only, ROM above
++	wire        EEPROM_SEL = VA[21] && !(eeprom_map[3] && VA[20]);
++	//The 32X's bank selects the cart after the strobes have fallen: look at the edge of both together
++	wire        EEPROM_LWR_N = LWR_N | CE0_N;
++	wire        EEPROM_UWR_N = UWR_N | CE0_N;
++	reg         old_EEPROM_LWR_N, old_EEPROM_UWR_N;
++	always @(posedge CLK) begin
++		old_EEPROM_LWR_N <= EEPROM_LWR_N;
++		old_EEPROM_UWR_N <= EEPROM_UWR_N;
++	end
+ 	always @(posedge CLK) begin
+ 		if (!RST_N) begin
+ 			EEPROM_BANK <= 0;
+ 			EEPROM_SDAI <= 1;
+ 			EEPROM_SCL <= 1;
+ 		end else if (eeprom_map) begin
+-			if (VA[23:21] == 3'b001 && !CE0_N && ((!LWR_N && old_LWR_N) || (!UWR_N && old_UWR_N))) begin
++			if (EEPROM_SEL && ((!EEPROM_LWR_N && old_EEPROM_LWR_N) || (!EEPROM_UWR_N && old_EEPROM_UWR_N))) begin
+ 				if (!LWR_N && !UWR_N) EEPROM_BANK <= ~VDI[0];
+ 				case (eeprom_map)
+ 					4'b0001: if (!LWR_N) {EEPROM_SDAI,EEPROM_SCL} <= VDI[7:6];
+ 					4'b0010,
+ 					4'b0011: if (!LWR_N) {EEPROM_SCL,EEPROM_SDAI} <= VDI[1:0];
+-					4'b1011: if      (!LWR_N &&  UWR_N) EEPROM_SDAI <= VDI[0];
++					4'b1011,
++					4'b1111: if      (!LWR_N &&  UWR_N) EEPROM_SDAI <= VDI[0];
+ 					         else if ( LWR_N && !UWR_N) EEPROM_SCL <= VDI[8];
+ 					default: {EEPROM_SCL,EEPROM_SDAI} <= '1;//TODO 4'b1100-4'b1101
+ 				endcase
+ 			end
+ 		end
+ 	end
+-	wire EEPROM_EN = (|eeprom_map[2:0] && (EEPROM_BANK || !eeprom_map[3])) && VA[23:21] == 3'b001;
++	wire EEPROM_EN = (|eeprom_map[2:0] && (EEPROM_BANK || !eeprom_map[3])) && EEPROM_SEL && !CE0_N;
+ 	wire [15:0] EEPROM_DO = {16{EEPROM_SDAO & EEPROM_SDAI}};
+ 	
+ 	wire [1:0] EEPROM_MODE = eeprom_map[2:0] <= 3'b010 ? 2'd0 : 2'd1;
+-	wire [12:0] EEPROM_MASK = eeprom_map[2:0] <= 3'b010 ? 13'h07F : 13'h0FF;
++	wire [12:0] EEPROM_MASK = eeprom_map[2:0] <= 3'b010 ? 13'h07F : eeprom_map[2:0] == 3'b111 ? 13'h1FF : 13'h0FF;
+ 	EPPROM_24CXX E24CXX
+ 	(
+ 		.clk(CLK),

@@ -7,6 +7,7 @@
 // Plusargs: +rom=<file>  +btn=<name> (a button of slot 0, held)  +set=<hex> settings
 //   +want=<hex>  the 15-bit color the whole picture must have  +corrupt (flip a bit in the SDRAM)
 //   +frames=<n>  frames to wait for (default 2: the first whole one from the console)
+//   +save=<sram|eeprom|jam>  make_savetest.py's ROM: its save file through the whole life of a save
 // With the 32X: +sram_bad (a data line of the SRAM stuck)  +stop_ms=<n> end then, with a picture of every frame
 //   +host_bytes=<n> load only that much of the ROM through the host port and put the rest into the SDRAM model
 //   (a 3 MB game takes too long)  +want_fb (the 32X must write its framebuffers)  +sig=<n> print the BIOS read signatures, the 68K's over n reads
@@ -119,9 +120,9 @@ task automatic access(input bit w, input [31:0] addr, input [31:0] d, output [31
 	q = rd; en <= 0; we <= 0;
 endtask
 task automatic wr(input [31:0] addr, input [31:0] d); logic [31:0] q; access(1, addr, d, q); endtask
-task automatic command(input [31:0] c, a1, a2, output [31:0] res);
+task automatic command(input [31:0] c, a1, a2, output [31:0] res, input bit err = 0);
 	wr(32'hF000_0000, c); wr(32'hF000_0004, a1); wr(32'hF000_0008, a2);
-	req <= 1; do @(posedge clk); while (!c_done); `CHECK(!c_err, $sformatf("command %04h", c))
+	req <= 1; do @(posedge clk); while (!c_done); `CHECK(c_err == err, $sformatf("command %04h: error=%b", c, c_err))
 	access(0, 32'hF000_0000, 0, res); req <= 0; repeat (2) @(posedge clk);
 endtask
 task automatic cmd(input [31:0] c, a1 = 0, a2 = 0); logic [31:0] q; command(c, a1, a2, q); endtask
@@ -129,6 +130,38 @@ task automatic wait_status(input [31:0] want);
 	logic [31:0] q; realtime t = $realtime;
 	do begin command(0, 0, 0, q); #20us; end while (q != want && $realtime - t < 100ms);
 	`CHECK(q == want, $sformatf("status %0d within 100 ms", want))
+endtask
+
+// The save file, as the firmware loads (or clears) it and reads it back
+reg [7:0] sav [0:65535];
+string save_kind = "";
+task automatic save_load(input bit blank);
+	cmd(32'h300, 4);
+	for (int i = 0; i < 65536; i += 4) wr(32'h4000_0000 + i, blank ? '1 : {sav[i+3], sav[i+2], sav[i+1], sav[i]});
+	cmd(32'h301, 4, 65536);
+endtask
+task automatic save_check(input [7:0] first, input string what);     // the file must hold the ROM's pattern
+	logic [31:0] q; int k, n_bad = 0; bit [7:0] exp;
+	int count = save_kind == "sram" ? 256 : save_kind == "eeprom" ? 16 : 8;
+	command(32'h302, 4, 0, q); `CHECK(q == 65536, {what, ": size"})
+	for (int i = 0; i < 65536; i += 4) begin access(0, 32'h4000_0000 + i, 0, q); {sav[i+3], sav[i+2], sav[i+1], sav[i]} = q; end
+	cmd(32'h303, 4);
+	foreach (sav[i]) begin
+		k = save_kind != "sram" ? i / 2 : (i / 2) % 127 == 0 ? i / 2 / 127 : 999;
+		exp = i % 2 == 1 && k < count ? 8'(first + 37 * k) : 8'hFF;
+		if (sav[i] !== exp) n_bad++;
+	end
+	`CHECK(n_bad == 0, $sformatf("%s: %0d wrong bytes in the file", what, n_bad))
+endtask
+task automatic picture(input [14:0] color, input string what);       // 20 lines in this color, within two frames
+	int n_ok = 0; realtime t = $realtime;
+	while (n_ok < 6400 && $realtime - t < 34ms) begin @(posedge clk); if (de) n_ok = ({vr, vg, vb} === color) ? n_ok + 1 : 0; end
+	$display("%0.1f ms: %s: color %04h", $realtime / 1e6, what, {vr, vg, vb});
+	`CHECK(n_ok >= 6400, $sformatf("%s: the screen is not %04h", what, color))
+endtask
+task automatic save_wipe();                                // so that only the loaded file can bring it back
+	for (int w = 24'hC0_0000; w < 24'hC0_8000; w++) chip.mem[{w[23:22], w[12:0], 1'b0, w[21:13]}] = 16'hDEAD;
+	foreach (dut.save.ee[i]) dut.save.ee[i] = 8'hAD;
 endtask
 
 `ifndef GENESIS_ONLY
@@ -208,13 +241,23 @@ initial begin
 	bios_file(2, "32X_M_BIOS.BIN", 32'h0000, 2048);
 	bios_file(3, "32X_S_BIOS.BIN", 32'h0800, 1024);
 `endif
+	if ($value$plusargs("save=%s", save_kind)) save_load(1);
 	wr(32'h2004, set);
 	cmd(32'h102); wait_status(3); cmd(32'h100); cmd(32'h200, 1); wait_status(4);
+	if (save_kind != "") begin
+		picture(15'h001F, "blank save");
+		save_check(8'h5A, "at power-off, without a halt");
+		cmd(32'h101); save_wipe(); save_load(0); cmd(32'h100);
+		picture(15'h03E0, "save loaded");
+		wr(32'h2000, 1);
+		picture(15'h03FF, "after a console reset");
+		cmd(32'h101); save_check(8'hA5, "after a halt");
+	end
 	if (stop_ms != 0) #(stop_ms * 1ms - $realtime * 1ns);
 	wait (frames >= frames_max); @(posedge clk);
 	$display("%0d frames, last one %0d pixels, center color %04h", frames, px_frame, fb[112*320 + 160]);
 	`CHECK(dut.host.rom_bad === ($test$plusargs("corrupt") ? 1'b1 : 1'b0), "ROM check result")
-	`CHECK(px_frame == 71680 && outside == 0, "320 x 224 pixels in the frame")
+	if (save_kind == "") `CHECK(px_frame == 71680 && outside == 0, "320 x 224 pixels in the frame")
 	if ($value$plusargs("want=%h", want)) begin
 		foreach (fb[i]) if (fb[i] !== 15'(want)) bad++;
 		`CHECK(bad == 0, $sformatf("%0d pixels are not %04h", bad, want))
@@ -226,6 +269,8 @@ initial begin
 	if ($test$plusargs("want_fb")) `CHECK(n_fbw != 0, "32X framebuffer writes")
 	if (n_fbw != 0) $display("%0d framebuffer writes", n_fbw);
 `endif
+	// A ROM that never touched save memory must not leave a file
+	if (save_kind == "" && stop_ms == 0) begin logic [31:0] q; command(32'h302, 4, 0, q, 1); end
 	`CHECK(chip.errors == 0, "SDRAM model errors") `CHECK(!core_req, "no core commands")
 	dump("frame.ppm");
 	if (errors == 0) $display("PASS"); else $display("FAIL");

@@ -2,7 +2,8 @@
 # Questa run of the whole shell (tb_genesis.sv).
 # Usage: sim/genesis/run.sh            all cases, side by side
 #        sim/genesis/run.sh +rom=<file> [+frames=N] ...   one run of your own (frame in frame.ppm)
-# VARIANT=genesis (default): the Genesis-only build with the pad-test ROM. Needs no BIOS.
+# ONLY="<case> ..." runs only these cases.
+# VARIANT=genesis (default): the Genesis-only build with the pad-test and save-test ROMs. Needs no BIOS.
 # VARIANT=s32x: with the 32X. Needs bios/32X_{G,M,S}_BIOS.BIN and roms/Kolibri*.32x (or KOLIBRI=<path>), whose
 #   start must give the 68K and master SH-2 signatures of sim/regress/golden.txt. About as long as sim/regress; STOP_MS=<n> runs
 #   Kolibri longer. ../bios has the files as they are, ../bios_fast sim/system's FAST_BIOS shortcuts.
@@ -29,6 +30,7 @@ list=$(python3 "$repo/sim/system/gen_files.py")
     $(echo "$list" | awk '$1=="vlog"{print "'"$repo"'/"$2}') "$repo/sim/common/sdram_model.sv" \
     "$repo"/rtl/gamebub/shell/*.sv "$repo/sim/genesis/tb_genesis.sv"
 python3 "$repo/sim/system/roms/make_padtest.py" padtest.bin
+for k in sram eeprom jam mars marsjam; do python3 "$repo/sim/system/roms/make_savetest.py" $k save_$k.bin; done
 if [ "$variant" = s32x ]; then
     kolibri=${KOLIBRI:-$(ls "$repo"/roms/Kolibri*.32x | head -1)}
     rm -rf bios bios_fast; cp -r "$repo/bios" bios; cp -r bios bios_fast; chmod -R u+w bios bios_fast
@@ -48,6 +50,7 @@ fi
 
 run_case() {   # <name> <plusargs...>
     local n=$1; shift
+    [ -z "${ONLY:-}" ] || [[ " $ONLY " == *" $n "* ]] || return 0
     mkdir -p "case_$n"
     (cd "case_$n" && cp "$repo"/rtl/S32X_MiSTer/rtl/FX68K/*.mem . &&
      "$Q/vsim" -c -quiet -lib ../work -suppress 8315,8360 -L "$INTEL/verilog/altera_mf" -L altera_mf tb_opt "$@" \
@@ -71,10 +74,16 @@ if [ "$variant" = genesis ]; then
     run_case threebtn   $rom +set=4 +want=39CE &
     run_case layout1    $rom +set=8 +btn=y +want=7C00 &
     run_case bad_rom    $rom +corrupt +want=7C00 &
+    run_case sram       +rom=../save_sram.bin +save=sram &
+    run_case eeprom     +rom=../save_eeprom.bin +save=eeprom &
+    run_case jam        +rom=../save_jam.bin +save=jam &
 else
     run_case none       $rom +bios=../bios +want=01CE &
     run_case x          $rom +bios=../bios +btn=l1 +want=7C00 &
     run_case bad_rom    $rom +bios=../bios +corrupt +want=7C00 &
+    run_case sram       +rom=../save_mars.bin +save=sram +bios=../bios &
+    run_case eeprom     +rom=../save_eeprom.bin +save=eeprom +bios=../bios &
+    run_case jam        +rom=../save_marsjam.bin +save=jam +bios=../bios &
     run_case bad_sram   $rom +bios=../bios +sram_bad +want=7C1F &
     run_case kolibri    "+rom=$kolibri" +bios=../bios_fast +host_bytes=32768 +sig=20000 +want_fb +stop_ms=${STOP_MS:-72} &
 fi

@@ -3,7 +3,7 @@
 // ones Chisel gives chisel/src/S32xCore.scala.
 //
 // The console starts once the ROM has been read back from the SDRAM (gb_host) and the SRAM has passed its
-// test (gb_sram_check); a solid red or magenta screen means that one of them failed. No saves yet.
+// test (gb_sram_check); a solid red or magenta screen means that one of them failed.
 // GENESIS_ONLY: the Genesis alone, without the 32X and its SRAM, for debugging.
 //
 // Settings register (0x2004): [1:0] region (0 auto, 1 US, 2 Japan, 3 Europe; applied at reset),
@@ -123,6 +123,10 @@ wire        bios_wr;
 wire [12:1] bios_wr_addr;
 wire [15:0] bios_wr_data;
 
+wire        save_en, save_we, save_done, save_open, save_dirty, save_quiet;
+wire [15:2] save_a;
+wire [31:0] save_d, save_q;
+
 gb_host host (
 	.clk(clk_sys), .reset(reset), .sdram_ready(sdram_ready),
 	.mem_enable(host_mem_enable), .mem_write(host_mem_write), .mem_done(host_mem_done),
@@ -132,6 +136,8 @@ gb_host host (
 	.rom_loading(rom_loading), .rom_wr(rom_wr), .rom_rd(rom_rd), .rom_addr(rom_addr),
 	.rom_wr_data(rom_wr_data), .rom_rd_data(rom_rd_data), .rom_busy(rom_busy),
 	.bios_wr(bios_wr), .bios_wr_addr(bios_wr_addr), .bios_wr_data(bios_wr_data),
+	.save_en(save_en), .save_we(save_we), .save_a(save_a), .save_d(save_d), .save_q(save_q), .save_done(save_done),
+	.save_open(save_open), .save_dirty(save_dirty), .save_quiet(save_quiet),
 	.console_reset(console_reset), .console_off(console_off), .rom_bad(rom_bad), .settings(settings)
 );
 assign host_commandCore_request = 1'b0;
@@ -158,6 +164,29 @@ always @(posedge clk_sys) begin
 	con_red   <= rom_bad | sram_bad;
 	con_blue  <= sram_bad & !rom_bad;
 end
+
+///////////////////////////////////////////////////
+// Cart saves
+
+wire [14:0] cart_sram_a;
+wire  [7:0] cart_sram_d, cart_sram_q, cart_eeprom_d, cart_eeprom_q;
+wire        cart_sram_rd, cart_sram_wr, cart_sram_busy, cart_eeprom_sel, cart_eeprom_we;
+wire  [9:0] cart_eeprom_a;
+wire [15:1] save_mem_a;
+wire        save_mem_rd, save_mem_wr, save_mem_busy;
+wire [15:0] save_mem_d, save_mem_q;
+
+gb_save save (
+	.clk(clk_sys), .reset(reset), .con_reset(con_reset),
+	.host_en(save_en), .host_we(save_we), .host_a(save_a), .host_d(save_d), .host_q(save_q), .host_done(save_done),
+	.open(save_open), .dirty(save_dirty), .quiet(save_quiet),
+	.sram_a(cart_sram_a), .sram_d(cart_sram_d), .sram_rd(cart_sram_rd), .sram_wr(cart_sram_wr),
+	.sram_q(cart_sram_q), .sram_busy(cart_sram_busy),
+	.eeprom_sel(cart_eeprom_sel), .eeprom_a(cart_eeprom_a), .eeprom_d(cart_eeprom_d), .eeprom_we(cart_eeprom_we),
+	.eeprom_q(cart_eeprom_q),
+	.mem_a(save_mem_a), .mem_rd(save_mem_rd), .mem_wr(save_mem_wr), .mem_d(save_mem_d), .mem_q(save_mem_q),
+	.mem_busy(save_mem_busy)
+);
 
 ///////////////////////////////////////////////////
 // Pads
@@ -190,10 +219,12 @@ s32x_system s32x_system (
 	.rom_rd(rom_rd), .rom_rd_data(rom_rd_data), .rom_busy(rom_busy),
 	.bios_wr(bios_wr), .bios_wr_addr(bios_wr_addr), .bios_wr_data(bios_wr_data),
 
-	// No saves yet: the cart's save memory reads as 0 and is never busy
-	.cart_sram_a(), .cart_sram_d(), .cart_sram_rd(), .cart_sram_wr(),
-	.cart_sram_q(8'd0), .cart_sram_busy(1'b0),
-	.cart_eeprom_sel(), .cart_eeprom_a(), .cart_eeprom_d(), .cart_eeprom_we(), .cart_eeprom_q(8'd0),
+	.cart_sram_a(cart_sram_a), .cart_sram_d(cart_sram_d), .cart_sram_rd(cart_sram_rd), .cart_sram_wr(cart_sram_wr),
+	.cart_sram_q(cart_sram_q), .cart_sram_busy(cart_sram_busy),
+	.cart_eeprom_sel(cart_eeprom_sel), .cart_eeprom_a(cart_eeprom_a), .cart_eeprom_d(cart_eeprom_d),
+	.cart_eeprom_we(cart_eeprom_we), .cart_eeprom_q(cart_eeprom_q),
+	.save_a(save_mem_a), .save_rd(save_mem_rd), .save_wr(save_mem_wr), .save_d(save_mem_d), .save_q(save_mem_q),
+	.save_busy(save_mem_busy),
 
 	.joy_1(joy[0]), .joy_2(joy[1]), .j3but(settings[2]),
 	.region_sel(settings[1:0]), .lpf_mode(settings[6:5]), .fm_ym3438(settings[4]),

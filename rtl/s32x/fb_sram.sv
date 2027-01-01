@@ -1,7 +1,7 @@
 //
 // 32X framebuffer controller: both 128 KB framebuffers in the Game Bub's 512 KB async SRAM.
-// FB0 = SRAM words 0x00000-0x0FFFF, FB1 = 0x10000-0x1FFFF (words 0x20000-0x3FFFF stay free for
-// the cart save RAM).
+// FB0 = SRAM words 0x00000-0x0FFFF, FB1 = 0x10000-0x1FFFF (words 0x20000-0x3FFFF are
+// not used).
 //
 // The VDP side (clk_sys) is upstream S32X_VDP with USE_ASYNC_FB=1, which has no wait input, so
 // every access must meet a fixed deadline (PORTING.md, "Framebuffer deadlines"):

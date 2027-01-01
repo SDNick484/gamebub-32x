@@ -2,6 +2,7 @@
 # Paths are relative to synth/.
 ../rtl/gamebub/shell/gb_clocks.sv
 ../rtl/gamebub/shell/gb_host.sv
+../rtl/gamebub/shell/gb_save.sv
 ../rtl/gamebub/shell/gb_video.sv
 ../rtl/gamebub/shell/gb_input.sv
 ../rtl/gamebub/shell/gb_sram_check.sv

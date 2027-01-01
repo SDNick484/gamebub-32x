@@ -45,12 +45,17 @@ def check(core: dict, files: dict, settings: dict) -> None:
     if any(len(f["label"]) > 16 or len(f.get("extensions", [])) > 4 for f in files["files"]):
         fail("a file has a label over 16 characters or more than 4 extensions")
     for f in files["files"]:
-        if ("filename" in f) == f.get("user_selected", False) or len(f.get("filename", "")) > 32:
-            fail(f"{f['label']}: needs either a filename of up to 32 characters or user_selected")
+        kinds = ("filename" in f, f.get("user_selected", False), f.get("dependent_on_0", False))
+        if sum(kinds) != 1 or len(f.get("filename", "")) > 32:
+            fail(f"{f['label']}: needs one of a filename of up to 32 characters, user_selected, or dependent_on_0")
+        if f.get("dependent_on_0") and not f.get("extensions"):
+            fail(f"{f['label']}: needs the extension that replaces the ROM's")
         if int(f["address"], 16) % 4:
             fail(f"{f['label']}: the address is not a multiple of 4")
     if files["files"][0]["id"] != 0:
         fail("the ROM must be the first file, with id 0")
+    if any(not f["read_only"] for f in files["files"][:-1]):
+        fail("only the last file can be written back: a game without saves ends the firmware's saving there")
     if len(settings["settings"]) > 16:
         fail("more than 16 settings")
     used = 0
