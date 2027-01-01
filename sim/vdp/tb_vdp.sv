@@ -137,7 +137,7 @@ fb_sram fb (
 	.clk_ram(clk_ram), .reset(ram_reset),
 	.FB0_A(d_FB0_A), .FB0_DO(d_FB0_DO), .FB0_WE(d_FB0_WE), .FB0_RD(d_FB0_RD), .FB0_DI(d_FB0_DI),
 	.FB1_A(d_FB1_A), .FB1_DO(d_FB1_DO), .FB1_WE(d_FB1_WE), .FB1_RD(d_FB1_RD), .FB1_DI(d_FB1_DI),
-	.FB_FS(d_FB_FS), .sys_tog(sys_tog),
+	.bank(1'b0), .FB_FS(d_FB_FS), .sys_tog(sys_tog),
 	.sram_ceN(SRAM_CE_N), .sram_weN(SRAM_WE_N), .sram_oeN(SRAM_OE_N), .sram_writeMaskN(SRAM_MASK_N),
 	.sram_address(SRAM_A), .sram_dataIn(SRAM_DIN), .sram_dataOut(SRAM_DOUT), .sram_dataDir(SRAM_DIR)
 );

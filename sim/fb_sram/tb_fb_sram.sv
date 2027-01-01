@@ -55,7 +55,7 @@ fb_sram dut (
 	.clk_ram(clk_ram), .reset(reset),
 	.FB0_A(FB_A[0]), .FB0_DO(FB_DO[0]), .FB0_WE(FB_WE[0]), .FB0_RD(FB_RD[0]), .FB0_DI(FB0_DI),
 	.FB1_A(FB_A[1]), .FB1_DO(FB_DO[1]), .FB1_WE(FB_WE[1]), .FB1_RD(FB_RD[1]), .FB1_DI(FB1_DI),
-	.FB_FS(fs_q), .sys_tog(sys_tog),
+	.bank(1'b0), .FB_FS(fs_q), .sys_tog(sys_tog),
 	.sram_ceN(sram_ce_n), .sram_weN(sram_we_n), .sram_oeN(sram_oe_n), .sram_writeMaskN(sram_mask_n),
 	.sram_address(sram_a), .sram_dataIn(sram_din), .sram_dataOut(sram_dout), .sram_dataDir(sram_dir)
 );

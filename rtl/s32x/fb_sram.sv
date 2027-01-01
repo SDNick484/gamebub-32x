@@ -57,6 +57,7 @@ module fb_sram
 	input  wire  [1:0] FB1_WE,
 	input  wire        FB1_RD,
 	output reg  [15:0] FB1_DI = '0,
+	input  wire        bank,           // upper half of the SRAM instead; only for the power-up test
 	input  wire        FB_FS,          // 1: FB0 is the draw buffer, FB1 is displayed
 	input  wire        sys_tog,        // clk_sys-domain register that toggles every clk_sys cycle
 
@@ -90,6 +91,7 @@ reg [15:0] ch_d [2];
 reg  [1:0] ch_we[2];
 reg        ch_rd[2];
 reg        fs_r;
+reg        ch_bank = 0;
 
 // Mid-edge detection: sys_tog sampled on the falling clk_ram edges (a quarter clk_sys cycle
 // after each clk_sys edge, and a quarter before the next: 4.65 ns margin both ways) has changed
@@ -116,6 +118,7 @@ always @(posedge clk_ram) if (mid) begin
 		ch_a[i] <= in_a[i]; ch_d[i] <= in_d[i]; ch_we[i] <= in_we[i]; ch_rd[i] <= in_rd[i];
 	end
 	fs_r <= FB_FS;
+	ch_bank <= bank;
 end
 
 wire draw_ch = ~fs_r;
@@ -225,7 +228,7 @@ always @(posedge clk_ram) begin
 			last_we  <= 1'b0;
 			turn_ok  <= 1'b0;
 			ph       <= 1'b1;
-			p_addr   <= {1'b0, rd_ch, ch_a[rd_ch]};
+			p_addr   <= {ch_bank, rd_ch, ch_a[rd_ch]};
 			p_oe_n   <= 1'b0;
 			p_mask   <= 2'b00;
 			p_dir    <= 1'b0;
@@ -248,7 +251,7 @@ always @(posedge clk_ram) begin
 			last_we  <= 1'b1;
 			turn_ok  <= 1'b0;
 			ph       <= 1'b1;
-			p_addr   <= {1'b0, wr_ch, ch_a[wr_ch]};
+			p_addr   <= {ch_bank, wr_ch, ch_a[wr_ch]};
 			p_data   <= ch_d[wr_ch];
 			p_mask   <= ~ch_we[wr_ch];
 			p_dir    <= 1'b1;
