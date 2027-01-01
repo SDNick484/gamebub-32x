@@ -280,9 +280,15 @@ the chip and the FPGA driving the bus, which the controller's idle cycle provide
 CL3). Run and observed by the owner, who reported: "32x works great, sounds are correct, graphics look correct,
 speed seems accurate."
 
-The report is for the build as a whole. The games played, and the results of PR #5's separate steps (a Genesis
-game on this build, Reset, five cold starts, 30 minutes warm), were not listed. A game starts only after the
-ROM and SRAM checks pass. Not tested: saves (not built yet), the Dock, a second unit, and 50 Hz mode.
+| Test | Reported |
+|---|---|
+| Kolibri, Knuckles' Chaotix, Star Wars Arcade, and a snowboarding game (title to be confirmed) | played, and covered by the report above; no separate result or play time for each |
+| Reset from the menu, several times | works |
+| Genesis games on this build | still work |
+| Five starts from power off; 30 minutes of one 32X game, so that the unit is warm | not reported yet |
+
+A game starts only after the ROM and SRAM checks pass. Not tested: saves (not built yet), the Dock, a second
+unit, and 50 Hz mode.
 
 **Genesis only.** 2027-01-01, one Game Bub rev 4, firmware v1.1.0. Bitstream from commit 60a1ef1 (Genesis only,
 SDRAM at CL3). Run and observed by the owner.
