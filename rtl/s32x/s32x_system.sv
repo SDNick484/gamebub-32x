@@ -118,6 +118,14 @@ module s32x_system
 	input  [15:0] sram_dataIn,
 	output [15:0] sram_dataOut,
 	output        sram_dataDir,
+	// The shell's power-up test of that SRAM (gb_sram_check.sv), console in reset: while fbt_on it has
+	// fb_sram's ports, with the same timing as the 32X VDP (clk_sys; hold an access for 6 clocks)
+	input         fbt_on,
+	input  [17:0] fbt_a,
+	input  [15:0] fbt_d,
+	input   [1:0] fbt_we,
+	input         fbt_rd,
+	output [15:0] fbt_q,
 
 	output        s32x_aden       // the game has switched the 32X adapter on (32X mode)
 );
@@ -748,6 +756,8 @@ always @(posedge clk_ram) ram_mid <= ~(ram_tog_n ^ ram_tog_p);
 ///////////////////////////////////////////////////
 // 32X framebuffers in SRAM (fb_sram.sv)
 
+assign fbt_q = fbt_a[16] ? FB1_DI : FB0_DI;
+
 reg  [1:0] ram_reset_sync;
 always @(posedge clk_ram) ram_reset_sync <= {ram_reset_sync[0], ~pll_locked};
 
@@ -755,9 +765,11 @@ fb_sram fb_sram
 (
 	.clk_ram(clk_ram),
 	.reset(ram_reset_sync[1]),
-	.FB0_A(FB0_A), .FB0_DO(FB0_DO), .FB0_WE(FB0_WE), .FB0_RD(FB0_RD), .FB0_DI(FB0_DI),
-	.FB1_A(FB1_A), .FB1_DO(FB1_DO), .FB1_WE(FB1_WE), .FB1_RD(FB1_RD), .FB1_DI(FB1_DI),
-	.FB_FS(FB_FS), .sys_tog(sys_tog),
+	.FB0_A(fbt_on ? fbt_a[15:0] : FB0_A), .FB0_DO(fbt_on ? fbt_d : FB0_DO), .FB0_DI(FB0_DI),
+	.FB0_WE(fbt_on ? fbt_we & {2{~fbt_a[16]}} : FB0_WE), .FB0_RD(fbt_on ? fbt_rd & ~fbt_a[16] : FB0_RD),
+	.FB1_A(fbt_on ? fbt_a[15:0] : FB1_A), .FB1_DO(fbt_on ? fbt_d : FB1_DO), .FB1_DI(FB1_DI),
+	.FB1_WE(fbt_on ? fbt_we & {2{fbt_a[16]}} : FB1_WE), .FB1_RD(fbt_on ? fbt_rd & fbt_a[16] : FB1_RD),
+	.bank(fbt_on & fbt_a[17]), .FB_FS(fbt_on ? 1'b0 : FB_FS), .sys_tog(sys_tog),
 	.sram_ceN(sram_ceN), .sram_weN(sram_weN), .sram_oeN(sram_oeN), .sram_writeMaskN(sram_writeMaskN),
 	.sram_address(sram_address), .sram_dataIn(sram_dataIn), .sram_dataOut(sram_dataOut),
 	.sram_dataDir(sram_dataDir)

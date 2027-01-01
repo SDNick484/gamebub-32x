@@ -21,4 +21,7 @@ if {$variant eq "s32x"} {
     foreach r {ch_ fs_r wr_pend rd_pend} { need "fb_sram/$r" [cells "*/fb_sram/${r}*"] 0 }
     need "sdram/dout0_line" [cells "*/s32x_system/sdram/dout0_line_reg*"] 128
     need "s32x_sdram_front/lb_data" [cells "*/s32x_sdram_front/lb_data_reg*"] 0
+    need "fb_sram/i_data" [cells "*/fb_sram/i_data_reg*"] 16
+    need "clock sram_we" [get_clocks -quiet sram_we] 1
+    need "SRAM output ports" [get_ports -quiet {sram_a[*] sram_io[*] sram_oe_n sram_ub_n sram_lb_n}] 37
 }

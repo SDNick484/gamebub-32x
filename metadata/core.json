@@ -2,9 +2,9 @@
 	"min_firmware": "1.1.0-beta.5",
 	"metadata": {
 		"id": "SDNick484.Sega32X",
-		"name": "Sega 32X (Genesis only)",
+		"name": "Sega 32X",
 		"author": "SDNick484",
-		"version": "0.1.0",
+		"version": "0.2.0",
 		"license": "GPL-3.0"
 	},
 	"bitstreams": [

@@ -1,14 +1,15 @@
 # Porting the 32X core to Game Bub (rev4)
 
-Status: **M1 (fit study) is done, and it fits. M2 step 1 (Genesis only) is built, with timing met, and
-waits for its first hardware test.** Nothing has run on hardware yet. The full 32X variant needs 123 of
-135 RAMB36 in the same shell. Section 4 describes the shell and its build.
+Status: **M1 (fit study) is done, and it fits. M2 step 1 (Genesis only) is done: it runs on a Game Bub
+rev 4** (section 4, "Hardware results"). **Step 3 (the 32X) is done too: 32X games run on the
+same unit**, at 123 of 135 RAMB36 with all timing met. Saves (step 2) are next. Section 4 describes the
+shell and its build.
 
-To build the Genesis-only core and its SD card folder (`dist/`):
+To build the core and its SD card folder (`dist/s32x/`; `genesis` instead of `s32x` leaves the 32X out):
 
 ```sh
-tools/container/run.sh synth/build_bitstream.py genesis
-tools/package.py
+tools/container/run.sh synth/build_bitstream.py s32x
+tools/package.py --with-bios      # adds the local BIOS dumps: for your own card, never to publish
 ```
 
 To reproduce the M1 numbers (install the tools first, `tools/container/README.md`):
@@ -40,7 +41,7 @@ in the SRAM, which here has room above the save area but shares bandwidth with t
 
 The two halves were first synthesized separately and added. The integrated builds in the real shell
 (`synth/build_bitstream.py`) confirm the sum: 112 RAMB36 + 22 RAMB18 = **123** for the full 32X variant
-(after synthesis), and 111 RAMB36 + 12 RAMB18 = **117** for Genesis only (routed). The shell itself uses
+(routed), and 111 RAMB36 + 12 RAMB18 = **117** for Genesis only (routed). The shell itself uses
 no block RAM. The framework number is the whole rev 4 top (`top_handheld`), generated from the unmodified
 framework with the demo core's video port set to 320 x 224 at each depth, and synthesized with the
 framework's own constraints. The demo core itself uses no block RAM.
@@ -114,6 +115,22 @@ The framework top adds about 2,700 LUTs without the demo core.
 | SDRAM pins out: data direction, a fabric register | 0.347 | 1.823 |
 | SDRAM pins in | 0.877 | 0.939 |
 
+### Full 32X build in the shell (measured, routed)
+
+`synth/build_bitstream.py s32x`, commit 9596fa8, the whole rev 4 top: 28,098 LUT (44%), 18,470 FF (15%),
+112 RAMB36 + 22 RAMB18 (123 of 135), 32 DSP. Worst slack in ns, all constraints met:
+
+| Clock or pins | Setup | Hold |
+|---|---|---|
+| clk_sys, 53.693 MHz | 0.250 | 0.021 |
+| clk_ram, 107.386 MHz (with the memories' read pins) | 0.341 | 0.117 |
+| SPI, 168.75 MHz | 1.031 | 0.121 |
+| SDRAM pins out (worst: data direction) | 0.687 | 1.522 |
+| SDRAM pins in | 0.877 | 0.939 |
+| SRAM pins out, for reads | 0.531 | 0.599 |
+| SRAM pins out, for writes (against WE) | 2.807 | 3.858 |
+| SRAM pins in | 0.341 | 1.795 |
+
 ### Timing (measured, out of context)
 
 Worst slack in ns, all constraints met:
@@ -158,18 +175,22 @@ The M2 shell has its own benches, all passing in Questa:
 
 | Bench | What it checks |
 |---|---|
-| `sim/gb_host` | commands, settings, ROM load at the firmware's fastest rate, the read-back check with every kind of damage |
+| `sim/gb_host` | commands, settings, ROM and BIOS load at the firmware's fastest rate, the read-back check with every kind of damage |
 | `sim/gb_video` | each video mode pixel by pixel in the framework's 320 x 224 frame |
 | `sim/gb_input` | every button in both layouts |
 | `sim/sdram_pins` | patch 0015's pin layer with the shifted chip clock, setup and hold at the chip, fast and slow corner |
 | `sim/genesis` | the whole Genesis-only shell: SDRAM power-up, ROM load, the pad-test ROM's picture for each button and setting, and the red screen for a damaged ROM (8 cases) |
+| `sim/genesis` with `VARIANT=s32x` | the same with the 32X: files through the host port, SRAM check, pad-test ROM (2 cases), red and magenta screens, and Kolibri to its first 32X framebuffer writes, with every BIOS word compared with the files |
+| `sim/sram_check` | the SRAM power-up check: 14 pin faults found, a good chip passes (all 256K words with `GOOD_ONLY`) |
 | `sim/compat_ram` | `dpram_dif` against Intel's altsyncram model, random traffic |
 
 Patch 0015 was also run in lockstep with the previous `sdram.sv`: 143,348 cycles, 0 differences.
 
 Other benches: `sim/system` (and `sim/regress`, which runs it) drives the Game Bub ports, with the SRAM
 model and the Pocket's `s32x_save_ram.sv` as the cart save memory; it needs the BIOS dumps and test
-ROMs, and has not been run here. `sim/save_ram` is unchanged. `sim/memtest` is removed with the
+ROMs. `sim/regress` gives the Pocket's golden values (all five, Questa). Its `kolibri_sh2` value covers the
+bus cycles of both SH-2s, whose order changes when the console starts a few hundred clocks later, so it only
+holds for that bench; `sim/genesis` checks the master's BIOS reads instead. `sim/save_ram` is unchanged. `sim/memtest` is removed with the
 Pocket's memory self-test it covered.
 
 Verilator stays a smoke test for `fb_sram` only: it does not keep `VDP.sv`'s initialized variables
@@ -215,13 +236,21 @@ abort a display read); only the pin layer changed (section 3).
 | `0x00002000` | write 1: console reset |
 | `0x00002004` | settings: [1:0] region, [2] 3-button pad, [3] second layout, [4] YM3438, [6:5] audio filter |
 | `0x30000000` | cart ROM, up to 8 MB, into SDRAM chip 0 |
-| `0x40000000`, `0x50000000` | reserved for cart saves and the 32X BIOS files |
+| `0x40000000` | reserved for cart saves |
+| `0x50000000` | 32X BIOS files: master SH-2 (2 KB), slave (1 KB) at `0x50000800`, 68000 (256 bytes) at `0x50001000` |
 | `0xF0000000` | command buffer |
 
 After the ROM is loaded the shell reads it back from the SDRAM and compares a position-dependent sum; the
 console starts only when it matches, and the screen is solid red when it doesn't. A gross SDRAM fault
 therefore shows as red. A pass doesn't rule out marginal timing: the check reads the ROM once, through the
 loader's port, and a game reads for hours through another.
+
+With the 32X, the shell also tests the SRAM once after power-up (`gb_sram_check.sv`): all 256K words through
+`fb_sram`'s own pins, with data that depends on the address and with separate byte writes, 0.23 s in all. The
+screen is solid magenta when it fails. It tests one access at a time, without the traffic of a game.
+
+The BIOS files are required for every game, Genesis games too. The firmware looks for them in the core's
+folder and names a missing one, or one of the wrong size, on its own screen.
 
 Things to know:
 
@@ -238,6 +267,47 @@ framework takes one direction bit for all 16 data pins, so it is a fabric regist
 changes a little with every build. The constraints (`synth/gamebub.xdc`) are the
 data sheet's -6 figures plus the Saturn port's trace allowances; the rev 4 traces are not measured.
 `synth/exception_checks.tcl` fails the build when a constraint matches nothing.
+
+SRAM pins (`synth/gamebub_32x.xdc`): every pin has its register in the I/O cell, again except the shared
+output enable. Reads are split at the pins: the address is out within 8.5 ns, the chip (IS61WV25616, 10 ns
+grade) takes 10 ns, 0.5 ns is allowed for the traces, and the data is taken 18.6 ns after the address was
+sent. Writes are timed against WE as a clock at its own pin. Not covered by a constraint: the gap between
+the chip and the FPGA driving the bus, which the controller's idle cycle provides (`sim/fb_sram` checks it).
+
+### Hardware results
+
+**32X.** 2027-01-01, one Game Bub rev 4, firmware v1.1.0, the packaged full build (commit 9596fa8, SDRAM at
+CL3). Run and observed by the owner, who reported: "32x works great, sounds are correct, graphics look correct,
+speed seems accurate."
+
+| Test | Reported |
+|---|---|
+| Kolibri, Knuckles' Chaotix, Star Wars Arcade, and Powder Riot (homebrew) | played, and covered by the report above, with no separate result for each. Kolibri and Star Wars Arcade ran for several minutes each |
+| Reset from the menu, several times | works |
+| Genesis games on this build | still work |
+| 30 minutes of one 32X game, so that the unit is warm | not done yet; the longest runs so far are several minutes |
+| Five starts from power off | no issues |
+
+A game starts only after the ROM and SRAM checks pass. Not tested: saves (not built yet), the Dock, a second
+unit, and 50 Hz mode.
+
+**Genesis only.** 2027-01-01, one Game Bub rev 4, firmware v1.1.0. Bitstream from commit 60a1ef1 (Genesis only,
+SDRAM at CL3). Run and observed by the owner.
+
+| Test | Reported |
+|---|---|
+| 240p Test Suite | loads; the picture looks good, sound works, and the buttons work |
+| Follow-up request: the suite's controller, RGB, and 320 and 256-wide grid screens; Sonic 2 for 10 minutes with sound, then Reset; Ultimate Mortal Kombat 3 (4 MB) started five times | "everything works great", with no separate result for each item |
+
+A game starts only after the ROM read-back check passes, so each start is also a pass of that check.
+
+Not reported or not tested: the dock, the "3 buttons" and other settings, a unit that has been running for hours, a second
+unit, 50 Hz mode, and saves. `padtest.md` was not reported; the test suite's controller
+test covers more.
+
+The first try failed to list the core because its folder was not inside `cores/`. The firmware skips a core
+it can't read, or whose folder name doesn't match its id, without a message, and it mounts the card only at
+power-up.
 
 ### Replacing the Pocket glue
 
@@ -257,26 +327,27 @@ Bub counterparts, following the MD core's shell (`chisel/src/megadrive/HandheldM
 ### M2 steps
 
 1. Genesis only (`GENESIS_ONLY`): MMCM, HostV0 ROM load, VideoV0, AudioV0, InputExtendedV0,
-   SDRAM adapter. **Built.** Still to do: boot a Genesis game on hardware; confirm SDRAM at CL3 and video
-   timing.
+   SDRAM adapter. **Done**, and running on hardware ("Hardware results" above).
 2. Add saves (SRAM upper half) and check them across power cycles.
-3. Turn the 32X on: fb_sram on the real SRAM, BIOS loading, the 32X test set from the Pocket's
-   `docs/game-matrix.md`. Compare against the Pocket on the same games.
-4. After hardware validation at CL3, patch 0016: CL2 (and the matching 0008 line-read timing).
+3. Turn the 32X on (before step 2, by the owner's decision): fb_sram on the real SRAM, BIOS loading, the 32X
+   test set from the Pocket's `docs/game-matrix.md`. **Done**, and running on hardware ("Hardware
+   results" above). Still to do: the game list, one by one. Compare against the Pocket on the same games.
+4. After longer use at CL3 on hardware, patch 0016: CL2 (and the matching 0008 line-read timing).
 
 ## 5. Open risks
 
-- **The full 32X variant is not routed in the shell.** Its block RAM is confirmed there (123), its timing
-  only out of context (0.85 ns routed slack).
-- **SDRAM pins.** Timing is met with assumed trace delays, so only hardware can confirm them. If the
-  read-back check fails there, the clock phase in `gb_clocks.sv` is the first thing to change.
-- **SRAM pins.** Not constrained yet; nothing drives them in the Genesis-only build. `fb_sram`'s IOB
-  registers and ODDR help.
+- **SDRAM pins.** Timing is met with assumed trace delays. One unit works at CL3 ("Hardware results"),
+  which shows that the clock phase is usable, not how much margin it has: other units and a warm one are
+  not tested. If the read-back check fails on one, the phase in `gb_clocks.sv` is the first thing to change.
+- **SRAM pins.** Timing is met with an assumed 0.5 ns for the traces, and one unit works ("Hardware
+  results"), which doesn't show how much margin there is. The power-up check finds a dead or grossly late chip, not one that fails only under a game's traffic.
 - **Block RAM addresses from registers with asynchronous reset** (DRC REQP-1839 and 1840, the VDP's
   counters and FIFO): a console reset can disturb a VRAM or CRAM word. Games write both after a reset.
 - **Vivado accepts what Quartus did.** Use before declaration (`CACHE.sv`, `sdram.sv`, `VDP.sv`) and
   initialized variables inside `always` blocks synthesize with warnings only (Synth 8-6901, 8-10180).
   That the latter power up with their initial values is not checked in the netlist.
+- **The SRAM check and saves.** It overwrites the whole SRAM for the first 0.23 s, so a save must not be
+  loaded there before it is done.
 - **SRAM bandwidth for saves.** Cart SRAM accesses must share the SRAM with the framebuffers
   without breaking the 6 MCLK SH-2 read deadline; the arbiter is M2 work.
 - **Licensing of the MD core.** Its LICENSE is the GPL-2.0 text with no "or later", while it is

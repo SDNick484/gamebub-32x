@@ -80,17 +80,39 @@ set oe [cells "*/s32x_system/sdram/sdram_dq_oe_reg*"]
 puts "RESULT SDRAM data direction (the one output that is a fabric register): setup [pin_slack -from $oe -to [get_ports sdram_dq*] -delay_type max], hold [pin_slack -from $oe -to [get_ports sdram_dq*] -delay_type min]"
 puts "RESULT SDRAM pins in: setup [pin_slack -from [get_ports sdram_dq*] -delay_type max], hold [pin_slack -from [get_ports sdram_dq*] -delay_type min]"
 
-# The SDRAM's pin registers must be in the I/O cells, or the pin timing changes with every build.
-# (The data direction is one fabric register; its paths are timed like the others.)
-set loose {}
-foreach {r count} {SDRAM_A 13 SDRAM_DQML 1 SDRAM_DQMH 1 SDRAM_BA 2 SDRAM_nWE 1 SDRAM_nRAS 1 SDRAM_nCAS 1 sdram_dq_d 16 dq_i 16} {
-    need "SDRAM pin register $r" [cells "*/s32x_system/sdram/${r}_reg*"] $count
-    foreach c [cells "*/s32x_system/sdram/${r}_reg*"] {
-        if {![string match "*LOGIC*" [get_property LOC $c]]} { lappend loose "$c ([get_property LOC $c])" }
+# The same for the SRAM: every pin against clk_ram (reads) and against WE at its pin (writes)
+if {$variant eq "s32x"} {
+    set ram [get_clocks -of_objects [get_pins -hier -filter {NAME =~ */clocks/mmcm/CLKOUT1}]]
+    foreach p [get_ports {sram_a[*] sram_oe_n sram_ub_n sram_lb_n}] { pin_slack -to $p -group $ram }
+    foreach p [get_ports {sram_a[*] sram_ub_n sram_lb_n sram_io[*]}] { pin_slack -to $p -group [get_clocks sram_we] }
+    foreach p [get_ports {sram_io[*]}] { pin_slack -from $p }
+    foreach {what ports group} [list \
+            "pins out for reads"  {sram_a[*] sram_oe_n sram_ub_n sram_lb_n} $ram \
+            "pins out for writes" {sram_a[*] sram_ub_n sram_lb_n sram_io[*]} [get_clocks sram_we]] {
+        puts "RESULT SRAM $what: setup [pin_slack -to [get_ports $ports] -group $group -delay_type max], hold [pin_slack -to [get_ports $ports] -group $group -delay_type min]"
     }
+    puts "RESULT SRAM pins in: setup [pin_slack -from [get_ports sram_io[*]] -delay_type max], hold [pin_slack -from [get_ports sram_io[*]] -delay_type min]"
+    report_timing -to [get_ports sram_*] -delay_type max -max_paths 80 -file sram_out_setup.rpt
+    report_timing -to [get_ports sram_*] -delay_type min -max_paths 80 -file sram_out_hold.rpt
+    report_timing -from [get_ports sram_io*] -delay_type max -max_paths 16 -file sram_in_setup.rpt
+    report_timing -from [get_ports sram_io*] -delay_type min -max_paths 16 -file sram_in_hold.rpt
 }
-if {[llength $loose]} { error "SDRAM pin registers outside the I/O cells: $loose" }
-puts "RESULT SDRAM pin registers: all in I/O cells"
+
+# The pin registers of both memories must be in the I/O cells, or the pin timing changes with every build.
+# (Each data direction is one fabric register; its paths are timed like the others.)
+proc pin_registers {what path regs} {
+    set loose {}
+    foreach {r count} $regs {
+        need "$what pin register $r" [cells "$path/${r}_reg*"] $count
+        foreach c [cells "$path/${r}_reg*"] {
+            if {![string match "*LOGIC*" [get_property LOC $c]]} { lappend loose "$c ([get_property LOC $c])" }
+        }
+    }
+    if {[llength $loose]} { error "$what pin registers outside the I/O cells: $loose" }
+    puts "RESULT $what pin registers: all in I/O cells"
+}
+pin_registers SDRAM "*/s32x_system/sdram" {SDRAM_A 13 SDRAM_DQML 1 SDRAM_DQMH 1 SDRAM_BA 2 SDRAM_nWE 1 SDRAM_nRAS 1 SDRAM_nCAS 1 sdram_dq_d 16 dq_i 16}
+if {$variant eq "s32x"} { pin_registers SRAM "*/fb_sram" {o_addr 18 o_data 16 o_mask 2 o_oe_n 1 i_data 16} }
 
 set wns [slack -delay_type max]
 set whs [slack -delay_type min]

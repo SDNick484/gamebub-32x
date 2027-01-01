@@ -68,6 +68,7 @@ s32x_system dut (
 	.sram_ceN(sram_ceN), .sram_weN(sram_weN), .sram_oeN(sram_oeN), .sram_writeMaskN(sram_writeMaskN),
 	.sram_address(sram_address), .sram_dataIn(sram_dataIn), .sram_dataOut(sram_dataOut),
 	.sram_dataDir(sram_dataDir),
+	.fbt_on(1'b0), .fbt_a(18'd0), .fbt_d(16'd0), .fbt_we(2'b00), .fbt_rd(1'b0), .fbt_q(),
 	.s32x_aden()
 );
 

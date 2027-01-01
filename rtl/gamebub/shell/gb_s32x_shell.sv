@@ -2,13 +2,16 @@
 // InputExtendedV0, SdramV0, and SramV0 without GENESIS_ONLY) around s32x_system. Port names are the
 // ones Chisel gives chisel/src/S32xCore.scala.
 //
-// GENESIS_ONLY: the Genesis alone, no 32X, no saves (M2 step 1). Without it, the full console: that
-// variant only exists to measure its size in this shell, see the FIT ONLY parts.
+// The console starts once the ROM has been read back from the SDRAM (gb_host) and the SRAM has passed its
+// test (gb_sram_check); a solid red or magenta screen means that one of them failed. No saves yet.
+// GENESIS_ONLY: the Genesis alone, without the 32X and its SRAM, for debugging.
 //
 // Settings register (0x2004): [1:0] region (0 auto, 1 US, 2 Japan, 3 Europe; applied at reset),
 // [2] 3-button pads, [3] button layout, [4] YM3438 FM chip, [6:5] audio filter (0 Model 1, 1 Model 2,
 // 2 minimal, 3 none).
-module gb_s32x_shell (
+module gb_s32x_shell #(
+	parameter SRAM_CHECK_BITS = 18            // simulations test fewer words
+) (
 	input  logic        clock,                 // clocks_clockOutSystem, back from the board top
 	input  logic        reset,                 // high until the MMCM has locked
 
@@ -116,6 +119,9 @@ wire        rom_loading, rom_wr, rom_rd, rom_busy, rom_bad, console_reset, conso
 wire [23:0] rom_addr;
 wire [15:0] rom_wr_data, rom_rd_data;
 wire [31:0] settings;
+wire        bios_wr;
+wire [12:1] bios_wr_addr;
+wire [15:0] bios_wr_data;
 
 gb_host host (
 	.clk(clk_sys), .reset(reset), .sdram_ready(sdram_ready),
@@ -125,12 +131,33 @@ gb_host host (
 	.cmd_done(host_commandHost_done), .cmd_error(host_commandHost_error),
 	.rom_loading(rom_loading), .rom_wr(rom_wr), .rom_rd(rom_rd), .rom_addr(rom_addr),
 	.rom_wr_data(rom_wr_data), .rom_rd_data(rom_rd_data), .rom_busy(rom_busy),
+	.bios_wr(bios_wr), .bios_wr_addr(bios_wr_addr), .bios_wr_data(bios_wr_data),
 	.console_reset(console_reset), .console_off(console_off), .rom_bad(rom_bad), .settings(settings)
 );
 assign host_commandCore_request = 1'b0;
 
-reg con_reset = 1, con_off = 1, con_red = 0;
-always @(posedge clk_sys) {con_reset, con_off, con_red} <= {console_reset, console_off, rom_bad};
+// The SRAM test runs once after power-up, while the firmware loads the files
+wire        fbt_on, fbt_rd, sram_done, sram_bad;
+wire [17:0] fbt_a;
+wire [15:0] fbt_d, fbt_q;
+wire  [1:0] fbt_we;
+`ifdef GENESIS_ONLY
+assign {fbt_on, fbt_rd, fbt_a, fbt_d, fbt_we, sram_bad} = '0;
+assign sram_done = 1'b1;
+`else
+gb_sram_check #(.BITS(SRAM_CHECK_BITS)) sram_check (
+	.clk(clk_sys), .start(sdram_on), .on(fbt_on), .done(sram_done), .bad(sram_bad),
+	.a(fbt_a), .d(fbt_d), .we(fbt_we), .rd(fbt_rd), .q(fbt_q)
+);
+`endif
+
+reg con_reset = 1, con_off = 1, con_red = 0, con_blue = 0;
+always @(posedge clk_sys) begin
+	con_reset <= console_reset | !sram_done | sram_bad;
+	con_off   <= console_off | !sram_done | sram_bad;
+	con_red   <= rom_bad | sram_bad;
+	con_blue  <= sram_bad & !rom_bad;
+end
 
 ///////////////////////////////////////////////////
 // Pads
@@ -157,23 +184,6 @@ wire [7:0] r, g, b;
 wire       ce_pix, hblank, vblank;
 wire [1:0] resolution;
 
-`ifdef GENESIS_ONLY
-wire        bios_wr = 1'b0;
-wire [12:1] bios_wr_addr = '0;
-wire [15:0] bios_wr_data = '0;
-`else
-// FIT ONLY: a live write port, so that synthesis keeps the BIOS memories. It takes half of each word;
-// the real loader is a later step.
-reg         bios_wr;
-reg  [12:1] bios_wr_addr;
-reg  [15:0] bios_wr_data;
-always @(posedge clk_sys) begin
-	bios_wr      <= host_mem_done && host_mem_write && host_mem_address[31:28] == 4'h5;
-	bios_wr_addr <= host_mem_address[13:2];
-	bios_wr_data <= host_mem_dataWrite[15:0];
-end
-`endif
-
 s32x_system s32x_system (
 	.clk_sys(clk_sys), .clk_ram(clk_ram), .pll_locked(sdram_on), .reset(con_reset),
 	.rom_loading(rom_loading), .rom_wr(rom_wr), .rom_wr_addr(rom_addr), .rom_wr_data(rom_wr_data),
@@ -199,6 +209,7 @@ s32x_system s32x_system (
 	.SDRAM_BA(sdram_bank), .SDRAM_nWE(sdram_we), .SDRAM_nRAS(sdram_ras), .SDRAM_nCAS(sdram_cas),
 	.SDRAM_CLK(sdram_clock), .SDRAM_CKE(sdram_cke),
 
+	.fbt_on(fbt_on), .fbt_a(fbt_a), .fbt_d(fbt_d), .fbt_we(fbt_we), .fbt_rd(fbt_rd), .fbt_q(fbt_q),
 `ifdef GENESIS_ONLY
 	.sram_ceN(), .sram_weN(), .sram_oeN(), .sram_writeMaskN(), .sram_address(), .sram_dataIn(16'd0),
 	.sram_dataOut(), .sram_dataDir(),
@@ -216,7 +227,7 @@ assign sdram_cs = 1'b0;         // chip 0 is always selected; the framework dese
 
 gb_video video (
 	.clk(clk_sys), .ce_pix(ce_pix), .hblank(hblank), .vblank(vblank), .v30(resolution[1]),
-	.r(r), .g(g), .b(b), .console_off(con_off), .red(con_red),
+	.r(r), .g(g), .b(b), .console_off(con_off), .red(con_red), .blue(con_blue),
 	.vid_r(video_data_r), .vid_g(video_data_g), .vid_b(video_data_b),
 	.vid_de(video_dataEnable), .vid_hblank(video_hblank), .vid_vblank(video_vblank)
 );
