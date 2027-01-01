@@ -8,6 +8,10 @@
 // The byte that is not to be written gets wrong data, so a byte lane that is written anyway shows.
 // P depends on the address, and addresses come in steps of a large odd number (every word once): a stuck or
 // shorted address or data line shows, and most pins switch on every access.
+//
+// It makes one access at a time with idle cycles between: back-to-back accesses, bus turnarounds, and aborted
+// reads, as in a game, are not tested, so a pass doesn't rule out a marginal chip. It overwrites all of the SRAM:
+// nothing may be loaded there before it is done.
 module gb_sram_check #(
 	parameter BITS = 18             // log2 of the number of words tested (fewer in simulations)
 ) (

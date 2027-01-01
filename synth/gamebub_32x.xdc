@@ -20,7 +20,10 @@ set_false_path -hold -from [get_cells -hier -filter {NAME =~ */s32x_system/sdram
 # the MMCM: an address or output enable has arrived by 8.5 ns, and not before 2.0 ns.
 #   read:  address 8.5 + access time 10 + 0.5 for the traces (not measured) = 19.0 ns. i_data takes the word on
 #          the second edge after the one that sent the address, and the old word stays for 2.5 ns (tOHA) after
-#          the next address, which leaves no earlier than that same edge.
+#          the next address, which leaves no earlier than that same edge. Before an idle cycle the output enable
+#          goes high on that edge instead, and the data sheet gives no minimum for the release: 2.0 ns rather
+#          than the 4.5 here. The pins' delays at any one corner still leave about 1 ns (estimated from the
+#          reports, not checked by a constraint).
 #   write: WE is a clock at its pin. It falls and rises in mid-cycle, from the falling clk_ram edge.
 set ram_pin [get_pins -hier -filter {NAME =~ */clocks/mmcm/CLKOUT1}]
 set_output_delay -clock [get_clocks -of_objects $ram_pin] -max 0.812 [get_ports {sram_a[*] sram_oe_n sram_ub_n sram_lb_n}]

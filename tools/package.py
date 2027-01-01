@@ -14,10 +14,13 @@ import re
 import shutil
 import subprocess
 import sys
+import zlib
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 SETTINGS_ADDR, RESET_ADDR = 0x2004, 0x2000
+# CRC-32 of the known good dumps. The firmware checks only the size, and a bad one gives a black screen.
+BIOS_CRC = {"32X_G_BIOS.BIN": 0x5C12EAE8, "32X_M_BIOS.BIN": 0xDD9C46B8, "32X_S_BIOS.BIN": 0xBFDA1FE5}
 
 
 def fail(message: str) -> None:
@@ -94,6 +97,8 @@ def main() -> None:
             source = REPO / "bios" / f["filename"]
             if not source.exists() or source.stat().st_size != int(f["exact_size"], 16):
                 fail(f"{source} is missing or has the wrong size")
+            if zlib.crc32(source.read_bytes()) != BIOS_CRC[f["filename"]]:
+                fail(f"{source} is not the known good dump")
             shutil.copyfile(source, out / f["filename"])
     subprocess.run([sys.executable, REPO / "sim/system/roms/make_padtest.py", REPO / "dist/padtest.md"],
                    check=True, stdout=subprocess.DEVNULL)
