@@ -282,10 +282,11 @@ speed seems accurate."
 
 | Test | Reported |
 |---|---|
-| Kolibri, Knuckles' Chaotix, Star Wars Arcade, and a snowboarding game (title to be confirmed) | played, and covered by the report above; no separate result or play time for each |
+| Kolibri, Knuckles' Chaotix, Star Wars Arcade, and a snowboarding game (title to be confirmed) | played, and covered by the report above, with no separate result for each. Kolibri and Star Wars Arcade ran for several minutes each |
 | Reset from the menu, several times | works |
 | Genesis games on this build | still work |
-| Five starts from power off; 30 minutes of one 32X game, so that the unit is warm | not reported yet |
+| 30 minutes of one 32X game, so that the unit is warm | not done yet; the longest runs so far are several minutes |
+| Five starts from power off | not reported yet |
 
 A game starts only after the ROM and SRAM checks pass. Not tested: saves (not built yet), the Dock, a second
 unit, and 50 Hz mode.
