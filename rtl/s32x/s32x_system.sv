@@ -217,7 +217,7 @@ always @(posedge clk_sys) begin
 			else if(cart_id[63:0] == "T-81033 ") eeprom_map   <= 4'b0011;  // NBA Jam (J)
 			else if(cart_id[63:0] == "T-081326") eeprom_map   <= 4'b0011;  // NBA Jam (U)(E)
 			else if(cart_id[63:0] == "T-081276") eeprom_map   <= 4'b1011;  // NFL Quarterback Club
-			else if(cart_id[63:0] == "T-81406 ") eeprom_map   <= 4'b1011;  // NBA Jam TE
+			else if(cart_id[63:0] == "T-81406 ") eeprom_map   <= 4'b1111;  // NBA Jam TE: 512 bytes (patch 0016)
 			else if(cart_id[63:0] == "T-081586") eeprom_map   <= 4'b1100;  // NFL Quarterback Club '96
 			else if(cart_id[63:0] == "T-81576 ") eeprom_map   <= 4'b1101;  // College Slam
 			else if(cart_id[63:0] == "T-81476 ") eeprom_map   <= 4'b1101;  // Frank Thomas Big Hurt Baseball

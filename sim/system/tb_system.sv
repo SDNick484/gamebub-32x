@@ -84,8 +84,8 @@ gb_sram_model sram (
 	.dataOut(sram_dataOut), .dataDir(sram_dataDir), .dataIn(sram_dataIn)
 );
 
-// Cart save memory: the Pocket's block RAM (s32x_save_ram.sv) stands in for the M2 SRAM-backed
-// one, with the same busy handshake. Its bridge port is unused here.
+// Cart save memory: the Pocket's block RAM (s32x_save_ram.sv) stands in for the shell's
+// gb_save.sv, with the same busy handshake. Its bridge port is unused here.
 s32x_save_ram save_ram (
 	.clk(clk_sys),
 	.sram_a(cart_sram_a), .sram_d(cart_sram_d), .sram_rd(cart_sram_rd), .sram_wr(cart_sram_wr),

@@ -25,6 +25,8 @@
 // written to its save memory it returns an error instead: the firmware (1.1.0) then doesn't open the
 // file, so a game without saves leaves none, and a good one is not rewritten. Never return size 0: the firmware would
 // cut the file to that. An error ends the firmware's saving, so the save must be the last file in files.json.
+// A file with anything but 0xFF in an even byte is not in this core's layout (Mega Drive cores pack their saves, under
+// the same name): "file write end" then returns an error, so the game doesn't start and the file stays as it is.
 module gb_host (
 	input             clk,
 	input             reset,
@@ -106,6 +108,7 @@ reg        short_load;
 reg        load_start, load_end; // from the command block, one clock
 reg        bios_loading;         // a BIOS file is open
 reg        save_loading, save_reading;   // the save file is open
+reg        save_foreign;                 // and not in our layout
 
 reg [31:0] cmd_buf[8];
 initial for (int i = 0; i < 8; i++) cmd_buf[i] = 0;
@@ -166,6 +169,7 @@ always @(posedge clk) begin
 			if (sel_save && (mem_write ? save_loading : save_reading)) begin
 				save_en <= 1;
 				state <= SAVE;
+				if (mem_write && !(&mem_data_write[7:0] && &mem_data_write[23:16])) save_foreign <= 1;
 			end
 			if (mem_write) begin
 				if (sel_cmd) cmd_buf[mem_address[4:2]] <= mem_data_write;
@@ -234,9 +238,10 @@ always @(posedge clk) begin
 	default: state <= IDLE;
 	endcase
 
+	if (save_open) save_foreign <= 0;
 	if (reset) begin
 		state <= IDLE;
-		{rom_loading, rom_wr, rom_rd, bios_wr, save_en, checking, rom_bad, short_load, full} <= '0;
+		{rom_loading, rom_wr, rom_rd, bios_wr, save_foreign, save_en, checking, rom_bad, short_load, full} <= '0;
 		{word, words} <= '0;
 		settings <= 0;
 		reset_cnt <= '1;
@@ -284,6 +289,7 @@ always @(posedge clk) begin
 			else if (file_save && !running) begin
 				save_loading <= (cmd == CMD_FILE_WRITE_START);
 				save_open    <= (cmd == CMD_FILE_WRITE_START);
+				if (cmd == CMD_FILE_WRITE_END && save_foreign) cmd_state <= C_ERROR;
 			end
 			else if (!file_rom || !sdram_ready) cmd_state <= C_ERROR;
 			else begin

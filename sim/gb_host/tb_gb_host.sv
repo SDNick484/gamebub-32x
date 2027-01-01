@@ -141,7 +141,7 @@ localparam SAVE = 4, SAVE_SIZE = 65536;
 reg [7:0] sav [0:SAVE_SIZE-1];
 function automatic bit [24:0] skey(input int i); skey = key(24'hC0_0000 + i); endfunction
 task automatic save_write(input bit blank);               // as the firmware loads it, or clears it to 0xFF
-	foreach (sav[i]) sav[i] = blank ? 8'hFF : $urandom;
+	foreach (sav[i]) sav[i] = blank || i % 2 == 0 ? 8'hFF : $urandom;
 	cmd(32'h300, SAVE);
 	for (int i = 0; i < SAVE_SIZE; i += 4) wr(32'h4000_0000 + i, {sav[i+3], sav[i+2], sav[i+1], sav[i]});
 	cmd(32'h301, SAVE, SAVE_SIZE);
@@ -167,6 +167,7 @@ endtask
 
 logic [31:0] q;
 int t0, n_mem;
+logic [31:0] odd_one[2] = '{32'hFFFFFF7F, 32'hFFFEFFFF};
 initial begin
 	repeat (20) @(posedge clk); reset = 0;
 	status(1);
@@ -248,12 +249,19 @@ initial begin
 	wait_check(); verify(16384); `CHECK(!bad, "ROM good after a save load during its check")
 	cmd(32'h100); repeat (5000) @(posedge clk); cmd(32'h302, SAVE, 0, 1);
 	cmd(32'h100); cart_write(5, 8'hA5); save_read("new save");
-	// EEPROM cart: 256 bytes, the rest of the file reads 0xFF
+	// A file in another layout, wherever it shows: refused, and the next good one is not
+	cmd(32'h101);
+	foreach (odd_one[k]) begin
+		cmd(32'h300, SAVE); wr(32'h4000_0000, 32'h12FF34FF); wr(32'h4000_0100, odd_one[k]); wr(32'h4000_0104, 32'h12FF34FF);
+		cmd(32'h301, SAVE, SAVE_SIZE, 1);
+	end
+	save_write(0);
+	// EEPROM cart: 512 bytes, the rest of the file reads 0xFF
 	cmd(32'h101); c_eep = 1; save_write(0);
-	foreach (sav[i]) if (i % 2 == 0 || i >= 512) sav[i] = 8'hFF;
+	foreach (sav[i]) if (i >= 1024) sav[i] = 8'hFF;
 	cmd(32'h100); repeat (10) @(posedge clk); c_a <= 9; c_d <= 1; c_wr <= 1; repeat (40) @(posedge clk); c_wr <= 0;
 	cmd(32'h302, SAVE, 0, 1);                           // writes to an SRAM that the cart doesn't have don't count
-	cmd(32'h100); repeat (10) @(posedge clk); cart_write(0, 8'h11); cart_write(255, 8'h22);
+	cmd(32'h100); repeat (10) @(posedge clk); cart_write(0, 8'h11); cart_write(511, 8'h22);
 	save_read("EEPROM"); cmd(32'h101); c_eep = 0;
 	cmd(32'h100); repeat (5000) @(posedge clk);
 

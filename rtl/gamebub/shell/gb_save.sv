@@ -3,8 +3,8 @@
 // Cart SRAM is in the SDRAM, on sdram.sv port 2 at 0x1800000, as on MiSTer: a 16-bit word for each byte,
 // {0xFF, data}, which is also the layout of the file (0xFF in the even bytes, data in the odd ones). The 32X and the
 // Genesis wait for the port's own busy.
-// A serial EEPROM needs its data one clock after the address, so it has a 256 x 8 LUT RAM here (cart.sv's
-// mappers reach no more). In the file it is the odd bytes from 0 on, and the rest reads 0xFF.
+// A serial EEPROM needs its data one clock after the address, so it has a 512 x 8 LUT RAM here (the largest chip
+// that cart.sv supports). In the file it is the odd bytes from 0 on, and the rest reads 0xFF.
 //
 // The host has the memory while the console is in reset (con_reset) and never otherwise: gb_host opens the file
 // only then, and waits for quiet, so there is nothing to arbitrate.
@@ -58,7 +58,7 @@ state_t    state = IDLE;
 reg        high = 0, h_rd = 0, h_wr = 0;
 wire [15:1] h_a = {host_a, high};
 wire [15:0] h_d = high ? {host_d[23:16], host_d[31:24]} : {host_d[7:0], host_d[15:8]};   // {even byte, odd byte}
-wire        h_eeprom = (h_a[15:9] == 0);          // of the file's 32K words, the EEPROM's 256
+wire        h_eeprom = (h_a[15:10] == 0);         // of the file's 32K words, the EEPROM's 512
 reg  [15:0] h_q;
 reg   [7:0] ee_q;
 
@@ -115,9 +115,9 @@ assign sram_busy = mem_busy;
 ///////////////////////////////////////////////////
 // EEPROM
 
-(* ram_style = "distributed" *) reg [7:0] ee[256];
-initial for (int i = 0; i < 256; i++) ee[i] = 8'hFF;
-wire [7:0] ee_a  = con_reset ? h_a[8:1] : eeprom_a[7:0];
+(* ram_style = "distributed" *) reg [7:0] ee[512];
+initial for (int i = 0; i < 512; i++) ee[i] = 8'hFF;
+wire [8:0] ee_a  = con_reset ? h_a[9:1] : eeprom_a[8:0];
 wire       ee_we = con_reset ? (state == EEPROM) & host_we & h_eeprom : eeprom_we;
 always @(posedge clk) begin
 	if (ee_we) ee[ee_a] <= con_reset ? h_d[7:0] : eeprom_d;

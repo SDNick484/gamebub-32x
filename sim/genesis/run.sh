@@ -30,7 +30,7 @@ list=$(python3 "$repo/sim/system/gen_files.py")
     $(echo "$list" | awk '$1=="vlog"{print "'"$repo"'/"$2}') "$repo/sim/common/sdram_model.sv" \
     "$repo"/rtl/gamebub/shell/*.sv "$repo/sim/genesis/tb_genesis.sv"
 python3 "$repo/sim/system/roms/make_padtest.py" padtest.bin
-for k in sram eeprom mars; do python3 "$repo/sim/system/roms/make_savetest.py" $k save_$k.bin; done
+for k in sram eeprom jam mars marsjam; do python3 "$repo/sim/system/roms/make_savetest.py" $k save_$k.bin; done
 if [ "$variant" = s32x ]; then
     kolibri=${KOLIBRI:-$(ls "$repo"/roms/Kolibri*.32x | head -1)}
     rm -rf bios bios_fast; cp -r "$repo/bios" bios; cp -r bios bios_fast; chmod -R u+w bios bios_fast
@@ -76,12 +76,14 @@ if [ "$variant" = genesis ]; then
     run_case bad_rom    $rom +corrupt +want=7C00 &
     run_case sram       +rom=../save_sram.bin +save=sram &
     run_case eeprom     +rom=../save_eeprom.bin +save=eeprom &
+    run_case jam        +rom=../save_jam.bin +save=jam &
 else
     run_case none       $rom +bios=../bios +want=01CE &
     run_case x          $rom +bios=../bios +btn=l1 +want=7C00 &
     run_case bad_rom    $rom +bios=../bios +corrupt +want=7C00 &
     run_case sram       +rom=../save_mars.bin +save=sram +bios=../bios &
     run_case eeprom     +rom=../save_eeprom.bin +save=eeprom +bios=../bios &
+    run_case jam        +rom=../save_marsjam.bin +save=jam +bios=../bios &
     run_case bad_sram   $rom +bios=../bios +sram_bad +want=7C1F &
     run_case kolibri    "+rom=$kolibri" +bios=../bios_fast +host_bytes=32768 +sig=20000 +want_fb +stop_ms=${STOP_MS:-72} &
 fi

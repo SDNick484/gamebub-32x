@@ -119,7 +119,7 @@ task automatic game_sram(input bit w, sh2, input [14:0] a, input [7:0] d);
 	sram_rd <= 0; sram_wr <= 0;
 	repeat ($urandom_range(1, 6)) @(posedge clk);
 endtask
-task automatic game_eeprom(input bit w, input [7:0] a, input [7:0] d);
+task automatic game_eeprom(input bit w, input [8:0] a, input [7:0] d);
 	eep_a <= a; eep_d <= d; eep_we <= w;
 	@(posedge clk); eep_we <= 0;
 	if (w) begin if (con_reset_d) alt_a = -1; else model[a] = d; end
@@ -140,7 +140,7 @@ initial begin
 		foreach (model[i]) model[i] = $urandom;
 		for (int i = 0; i < 32768; i += 2) access(1, 32'h4000_0000 + 2*i, {model[i+1], 8'hFF, model[i], 8'hFF}, q);
 		cmd(32'h301, 4, q, err);
-		if (eep_sel) for (int i = 256; i < 32768; i++) model[i] = 8'hFF;
+		if (eep_sel) for (int i = 512; i < 32768; i++) model[i] = 8'hFF;
 		cmd(32'h100, 0, q, err); repeat (4200) @(posedge clk); `CHECK(!con_reset_d, "running")
 		stop = 0; alt_a = -1;
 		fork

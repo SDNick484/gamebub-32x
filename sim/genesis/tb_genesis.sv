@@ -7,7 +7,7 @@
 // Plusargs: +rom=<file>  +btn=<name> (a button of slot 0, held)  +set=<hex> settings
 //   +want=<hex>  the 15-bit color the whole picture must have  +corrupt (flip a bit in the SDRAM)
 //   +frames=<n>  frames to wait for (default 2: the first whole one from the console)
-//   +save=<sram|eeprom>  make_savetest.py's ROM: its save file through the whole life of a save
+//   +save=<sram|eeprom|jam>  make_savetest.py's ROM: its save file through the whole life of a save
 // With the 32X: +sram_bad (a data line of the SRAM stuck)  +stop_ms=<n> end then, with a picture of every frame
 //   +host_bytes=<n> load only that much of the ROM through the host port and put the rest into the SDRAM model
 //   (a 3 MB game takes too long)  +want_fb (the 32X must write its framebuffers)  +sig=<n> print the BIOS read signatures, the 68K's over n reads
@@ -142,12 +142,13 @@ task automatic save_load(input bit blank);
 endtask
 task automatic save_check(input [7:0] first, input string what);     // the file must hold the ROM's pattern
 	logic [31:0] q; int k, n_bad = 0; bit [7:0] exp;
+	int count = save_kind == "sram" ? 256 : save_kind == "eeprom" ? 16 : 8;
 	command(32'h302, 4, 0, q); `CHECK(q == 65536, {what, ": size"})
 	for (int i = 0; i < 65536; i += 4) begin access(0, 32'h4000_0000 + i, 0, q); {sav[i+3], sav[i+2], sav[i+1], sav[i]} = q; end
 	cmd(32'h303, 4);
 	foreach (sav[i]) begin
-		k = save_kind == "eeprom" ? i / 2 : (i / 2) % 127 == 0 ? i / 2 / 127 : 999;
-		exp = i % 2 == 1 && k < (save_kind == "eeprom" ? 16 : 256) ? 8'(first + 37 * k) : 8'hFF;
+		k = save_kind != "sram" ? i / 2 : (i / 2) % 127 == 0 ? i / 2 / 127 : 999;
+		exp = i % 2 == 1 && k < count ? 8'(first + 37 * k) : 8'hFF;
 		if (sav[i] !== exp) n_bad++;
 	end
 	`CHECK(n_bad == 0, $sformatf("%s: %0d wrong bytes in the file", what, n_bad))
