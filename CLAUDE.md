@@ -11,8 +11,8 @@ every hardware-facing change needs a clear test request for the owner.
 
 `PORTING.md` is the plan and status: fit numbers, simulation results, what replaces the Pocket
 glue, open risks and the M2 steps. **Start there.** Milestones: M1 fit study (done),
-M2 Genesis-only bring-up on hardware (step 1 done: Genesis games run on the owner's unit), then saves and
-the 32X.
+M2 Genesis-only bring-up on hardware (step 1 done: Genesis games run on the owner's unit), then the 32X
+(built, not yet tried on hardware) and saves.
 
 ## Repository layout
 
@@ -30,7 +30,7 @@ synth/                    Bitstream build: build_bitstream.py, bitstream.tcl, ga
 sim/                      Testbenches: sim/run.sh (Questa), sim/run_verilator.sh (smoke runs)
 tools/container/          Build container (Vivado, Questa, Verilator); README
 tools/prepare_upstream.sh Resets the submodule to its pin and applies rtl/patches
-tools/package.py          Built bitstream + metadata -> dist/<core id>/ for the SD card
+tools/package.py          Built bitstream + metadata -> dist/<variant>/<core id>/ for the SD card
 build/                    Generated output (gitignored)
 bios/                     Local BIOS dumps for the simulations (gitignored)
 ```
@@ -44,11 +44,12 @@ tools/container/run.sh build                                      # image, once
 tools/container/run.sh synth/lint.sh                              # Verilator lint of the Vivado sources (fast)
 tools/container/run.sh vivado -mode batch -source synth/synth_s32x.tcl   # OOC synthesis -> build/synth/
 tools/container/run.sh env S32X_IMPL=1 vivado -mode batch -source synth/synth_s32x.tcl   # with routing
-tools/container/run.sh synth/build_bitstream.py genesis           # bitstream -> build/bitstream/genesis/
-tools/container/run.sh synth/build_bitstream.py s32x --synth-only # size of the full 32X variant in the shell
-tools/package.py                                                  # SD card folder -> dist/
+tools/container/run.sh synth/build_bitstream.py s32x              # bitstream -> build/bitstream/s32x/ (--synth-only: size)
+tools/container/run.sh synth/build_bitstream.py genesis           # the same without the 32X, for debugging
+tools/package.py --with-bios                                      # SD card folder -> dist/s32x/ (never publish it)
 tools/container/run.sh sim/run.sh fb_sram                         # Questa bench (fb_sram, sdram, sdram_front, vdp, ...)
 tools/container/run.sh sim/genesis/run.sh                         # Questa: the whole Genesis-only shell, 8 cases
+tools/container/run.sh env VARIANT=s32x sim/genesis/run.sh        # Questa: the whole shell with the 32X, 5 cases (needs bios/, roms/)
 tools/container/run.sh sim/run_verilator.sh fb_sram               # Verilator smoke run (fb_sram only)
 ```
 
