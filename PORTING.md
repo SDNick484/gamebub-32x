@@ -2,8 +2,8 @@
 
 Status: **M1 (fit study) is done, and it fits. M2 step 1 (Genesis only) is done: it runs on a Game Bub
 rev 4** (section 4, "Hardware results"). **Step 3 (the 32X) is done too: 32X games run on the
-same unit**, at 123 of 135 RAMB36 with all timing met. Saves (step 2) are next. Section 4 describes the
-shell and its build.
+same unit**, at 123 of 135 RAMB36 with all timing met. **Cart saves (step 2) are built and simulated, not
+yet tested on hardware.** Section 4 describes the shell and its build.
 
 To build the core and its SD card folder (`dist/s32x/`; `genesis` instead of `s32x` leaves the 32X out):
 
@@ -61,7 +61,8 @@ Core memories (`build/synth/ram.rpt`):
 | 32X SH-2 BIOS (`SHROM`, loaded by patch 0011) | 2K x 16 | 1 |
 | 32X 68K BIOS (`MDROM`), palette (`VDPPAL`) | 128 x 16, 256 x 16 | 1 |
 | SH-2 cache tags, LRU, register files, 32X VDP and PWM FIFOs, SDRAM line buffer | small | 0 (LUTRAM, registers) |
-| 32X framebuffers, cart ROM, 32X SDRAM, cart save memory | external | 0 (SRAM, SDRAM) |
+| 32X framebuffers, cart ROM, 32X SDRAM, cart SRAM | external | 0 (SRAM, SDRAM) |
+| Cart EEPROM (`gb_save`) | 256 x 8 | 0 (LUTRAM) |
 | **Core** | | **46.5** |
 
 The VDP's small memories (sprite info, VSRAM, sprite cache, CRAM, visibility) take 5 RAMB36 and are
@@ -175,12 +176,13 @@ The M2 shell has its own benches, all passing in Questa:
 
 | Bench | What it checks |
 |---|---|
-| `sim/gb_host` | commands, settings, ROM and BIOS load at the firmware's fastest rate, the read-back check with every kind of damage |
+| `sim/gb_host` | commands, settings, ROM and BIOS load at the firmware's fastest rate, the read-back check with every kind of damage, and the save file: load, read back, no file when nothing was written, closed and running states |
+| `sim/gb_save` | the save memory through the real `sdram.sv`, SRAM and EEPROM carts, with random traffic on the other ports and a read-back at a random moment (24 rounds) |
 | `sim/gb_video` | each video mode pixel by pixel in the framework's 320 x 224 frame |
 | `sim/gb_input` | every button in both layouts |
 | `sim/sdram_pins` | patch 0015's pin layer with the shifted chip clock, setup and hold at the chip, fast and slow corner |
-| `sim/genesis` | the whole Genesis-only shell: SDRAM power-up, ROM load, the pad-test ROM's picture for each button and setting, and the red screen for a damaged ROM (8 cases) |
-| `sim/genesis` with `VARIANT=s32x` | the same with the 32X: files through the host port, SRAM check, pad-test ROM (2 cases), red and magenta screens, and Kolibri to its first 32X framebuffer writes, with every BIOS word compared with the files |
+| `sim/genesis` | the whole Genesis-only shell: SDRAM power-up, ROM load, the pad-test ROM's picture for each button and setting, and the red screen for a damaged ROM (8 cases), plus a whole save's life with our own save-test ROM, for SRAM and EEPROM: blank, read back without a halt, loaded, kept over a console reset, read back after a halt (2 cases) |
+| `sim/genesis` with `VARIANT=s32x` | the same with the 32X: files through the host port, SRAM check, pad-test ROM (2 cases), red and magenta screens, and Kolibri to its first 32X framebuffer writes, with every BIOS word compared with the files, and the 2 save cases, SRAM through the 32X's bank |
 | `sim/sram_check` | the SRAM power-up check: 14 pin faults found, a good chip passes (all 256K words with `GOOD_ONLY`) |
 | `sim/compat_ram` | `dpram_dif` against Intel's altsyncram model, random traffic |
 
@@ -210,8 +212,8 @@ abort a display read); only the pin layer changed (section 3).
   second), one word per two clk_ram cycles and an idle cycle on each bus turnaround. Pins are the
   framework's SramV0 signals; the framebuffers are SRAM words 0x00000-0x1FFFF.
 - `rtl/s32x/s32x_system.sv`: SramV0 ports; the cart save memory leaves block RAM (the Pocket's
-  `s32x_save_ram.sv` is no longer instantiated) and its two buses become ports for the shell to put
-  in SRAM words 0x20000-0x3FFFF or SDRAM; the memory self-test variant is gone; `GENESIS_ONLY`
+  `s32x_save_ram.sv` is only used by `sim/system`) and its two buses become ports, with `sdram.sv` port 2
+  next to them for the shell's `gb_save.sv`; the memory self-test variant is gone; `GENESIS_ONLY`
   stays for the M2 bring-up.
 - `rtl/patches/0013-vivado-syntax.patch`: syntax only (see `rtl/patches/README.md`). Of Florin's
   SH-2 Vivado fixes, the `DMAC.sv` array rewrite applies; the `WDT.sv` fixes are already in this
@@ -236,7 +238,7 @@ abort a display read); only the pin layer changed (section 3).
 | `0x00002000` | write 1: console reset |
 | `0x00002004` | settings: [1:0] region, [2] 3-button pad, [3] second layout, [4] YM3438, [6:5] audio filter |
 | `0x30000000` | cart ROM, up to 8 MB, into SDRAM chip 0 |
-| `0x40000000` | reserved for cart saves |
+| `0x40000000` | cart save, 64 KB, while its file is open |
 | `0x50000000` | 32X BIOS files: master SH-2 (2 KB), slave (1 KB) at `0x50000800`, 68000 (256 bytes) at `0x50001000` |
 | `0xF0000000` | command buffer |
 
@@ -252,8 +254,26 @@ screen is solid magenta when it fails. It tests one access at a time, without th
 The BIOS files are required for every game, Genesis games too. The firmware looks for them in the core's
 folder and names a missing one, or one of the wrong size, on its own screen.
 
+**Cart saves** (`gb_save.sv`). Cart SRAM is on `sdram.sv` port 2 at 0x1800000, where MiSTer has it, and a
+serial EEPROM's 256 bytes are in LUT RAM. The file is MiSTer's: 64 KB, each byte of save memory in an odd byte
+and 0xFF in the even ones, next to the game with the extension `.sav`. The firmware loads it after the ROM and
+writes it back when the player leaves the game or powers off from the menu. Details that matter:
+
+- The firmware (1.1.0) halts the core before it leaves a game, but not before a power-off. So "file read start"
+  (0x302) stops the console itself, until the next run command, and waits for a write in progress.
+- If the game wrote nothing to its save memory since the load, 0x302 returns an error. The firmware then doesn't
+  open the file: games without saves leave no `.sav`, and an existing one is not rewritten. A size of 0 would make
+  it cut the file to nothing. The error also ends the firmware's list of files to save, so the save is the
+  last entry of `files.json` (`tools/package.py` checks that).
+- `exact_size` is 64 KB. The firmware names a file of any other size on its error screen and leaves it
+  alone, instead of loading part of it and overwriting it later.
+- A game that writes to save memory only to see whether it is there gets a 64 KB file too.
+
 Things to know:
 
+- Saves reach the card only when the player leaves the game or powers off from the menu. After a battery
+  pull or a crash, the card still has the save from before the session; a cut while the firmware writes the file can
+  damage it, because the firmware overwrites it in place.
 - The firmware sends whole 32-bit words, so the last 1 to 3 bytes of a ROM whose size is not a multiple of
   4 never reach the core. Seen in the firmware's source; ROM dumps have even sizes, mostly powers of two.
 - The game keeps running while the firmware's menu is open.
@@ -316,19 +336,19 @@ Bub counterparts, following the MD core's shell (`chisel/src/megadrive/HandheldM
 
 | Pocket | Game Bub |
 |---|---|
-| APF data slots: ROM, 3 BIOS files, saves | HostV0: the firmware writes the ROM to SDRAM chip 0 through `rom_wr*`, the three BIOS files through patch 0011's `bios_wr*` port (none in the bitstream), and the save file into SRAM words 0x20000-0x3FFFF while the core is held in reset; it reads the save back the same way |
+| APF data slots: ROM, 3 BIOS files, saves | HostV0: the firmware writes the ROM to SDRAM chip 0 through `rom_wr*`, the three BIOS files through patch 0011's `bios_wr*` port (none in the bitstream), and the save file through `gb_save.sv` while the console is stopped; it reads the save back the same way |
 | `sound_i2s.sv` | AudioV0 (MD's `md_audio_bridge.sv` pattern): `audio_l/r` at the core rate into the framework |
 | video formatter, scaler slots | VideoV0 through an `md_video_bridge.sv`-style bridge: the core's 320 x 224 (or 256 x 224) RGB with `ce_pix` written into the framework framebuffer at 15-bit color |
 | pad mapping | InputExtendedV0 (MD's `md_pad_io.sv`): 3- and 6-button pads |
 | `pll_core.v` | Game Bub MMCM (MD's `Mmcm.scala`): 53.693 and 107.386 MHz, rising edges aligned |
 | SDRAM pins | SdramV0 (`dataIn/dataOut/dataDir`): an adapter around `sdram.sv`'s `SDRAM_DQ`; chip 0 only, CL3 / tRCD 3 (patch 0002) until hardware validates CL2 (planned patch 0016+) |
-| `s32x_save_ram.sv` (block RAM) | a small arbiter giving `cart_sram_*` (with `cart_sram_busy`) and `cart_eeprom_*` the SRAM upper half, interleaved with `fb_sram`'s idle slots; or `sdram.sv` port 2 as on MiSTer |
+| `s32x_save_ram.sv` (block RAM) | `gb_save.sv`: cart SRAM on `sdram.sv` port 2 as on MiSTer, the EEPROM in LUT RAM |
 
 ### M2 steps
 
 1. Genesis only (`GENESIS_ONLY`): MMCM, HostV0 ROM load, VideoV0, AudioV0, InputExtendedV0,
    SDRAM adapter. **Done**, and running on hardware ("Hardware results" above).
-2. Add saves (SRAM upper half) and check them across power cycles.
+2. Cart saves, in the SDRAM: **built and simulated**. Next: the owner's test across exits and power cycles.
 3. Turn the 32X on (before step 2, by the owner's decision): fb_sram on the real SRAM, BIOS loading, the 32X
    test set from the Pocket's `docs/game-matrix.md`. **Done**, and running on hardware ("Hardware
    results" above). Still to do: the game list, one by one. Compare against the Pocket on the same games.
@@ -346,10 +366,6 @@ Bub counterparts, following the MD core's shell (`chisel/src/megadrive/HandheldM
 - **Vivado accepts what Quartus did.** Use before declaration (`CACHE.sv`, `sdram.sv`, `VDP.sv`) and
   initialized variables inside `always` blocks synthesize with warnings only (Synth 8-6901, 8-10180).
   That the latter power up with their initial values is not checked in the netlist.
-- **The SRAM check and saves.** It overwrites the whole SRAM for the first 0.23 s, so a save must not be
-  loaded there before it is done.
-- **SRAM bandwidth for saves.** Cart SRAM accesses must share the SRAM with the framebuffers
-  without breaking the 6 MCLK SH-2 read deadline; the arbiter is M2 work.
 - **Licensing of the MD core.** Its LICENSE is the GPL-2.0 text with no "or later", while it is
   derived from GPL-3.0 code. Nothing from it is copied here (its shell is the model for M2); if M2
   copies any of it, clarify with its author first.

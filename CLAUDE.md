@@ -11,8 +11,8 @@ every hardware-facing change needs a clear test request for the owner.
 
 `PORTING.md` is the plan and status: fit numbers, simulation results, what replaces the Pocket
 glue, open risks and the M2 steps. **Start there.** Milestones: M1 fit study (done),
-M2 Genesis-only bring-up on hardware (steps 1 and 3 done: Genesis and 32X games run on the owner's unit),
-then cart saves (issue #6).
+M2 bring-up on hardware (steps 1 and 3 done: Genesis and 32X games run on the owner's unit; step 2, cart
+saves, built and simulated, waiting for the owner's hardware test).
 
 ## Repository layout
 
@@ -47,9 +47,9 @@ tools/container/run.sh env S32X_IMPL=1 vivado -mode batch -source synth/synth_s3
 tools/container/run.sh synth/build_bitstream.py s32x              # bitstream -> build/bitstream/s32x/ (--synth-only: size)
 tools/container/run.sh synth/build_bitstream.py genesis           # the same without the 32X, for debugging
 tools/package.py --with-bios                                      # SD card folder -> dist/s32x/ (never publish it)
-tools/container/run.sh sim/run.sh fb_sram                         # Questa bench (fb_sram, sdram, sdram_front, vdp, ...)
-tools/container/run.sh sim/genesis/run.sh                         # Questa: the whole Genesis-only shell, 8 cases
-tools/container/run.sh env VARIANT=s32x sim/genesis/run.sh        # Questa: the whole shell with the 32X, 5 cases (needs bios/, roms/)
+tools/container/run.sh sim/run.sh fb_sram                         # Questa bench (fb_sram, sdram, sdram_front, vdp, gb_save, ...)
+tools/container/run.sh sim/genesis/run.sh                         # Questa: the whole Genesis-only shell, 10 cases
+tools/container/run.sh env VARIANT=s32x sim/genesis/run.sh        # Questa: the whole shell with the 32X, 7 cases (needs bios/, roms/)
 tools/container/run.sh sim/run_verilator.sh fb_sram               # Verilator smoke run (fb_sram only)
 ```
 
@@ -85,7 +85,7 @@ framebuffers, the overlay and the SPI FIFOs) and the core measures 46.5, so 12 a
 memory to the core, check its RAMB36 cost and update the inventory in `PORTING.md` section 1;
 after any change that can move memories, rerun `synth_s32x.tcl` and read `build/synth/ram.rpt`.
 Prefer the external memories: the cart ROM and 32X SDRAM go in SDRAM chip 0, the 32X framebuffers
-in SRAM words 0x00000-0x1FFFF, cart saves in SRAM words 0x20000-0x3FFFF (or SDRAM), never block
+in SRAM words 0x00000-0x1FFFF, cart saves in SDRAM chip 0 from 0x1800000 (`gb_save.sv`), never block
 RAM. Do not apply the Pocket's area/audio trims (area_aggressive, audio_lite, no_genmix).
 
 ## Conventions
