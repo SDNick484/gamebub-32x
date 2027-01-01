@@ -11,8 +11,8 @@ every hardware-facing change needs a clear test request for the owner.
 
 `PORTING.md` is the plan and status: fit numbers, simulation results, what replaces the Pocket
 glue, open risks and the M2 steps. **Start there.** Milestones: M1 fit study (done),
-M2 Genesis-only bring-up on hardware (step 1 done: Genesis games run on the owner's unit), then the 32X
-(built, not yet tried on hardware) and saves.
+M2 Genesis-only bring-up on hardware (steps 1 and 3 done: Genesis and 32X games run on the owner's unit),
+then cart saves (issue #6).
 
 ## Repository layout
 

@@ -1,8 +1,8 @@
 # Porting the 32X core to Game Bub (rev4)
 
 Status: **M1 (fit study) is done, and it fits. M2 step 1 (Genesis only) is done: it runs on a Game Bub
-rev 4** (section 4, "Hardware results"). **Step 3 (the 32X) is built and simulated, and has not run on
-hardware yet**: 123 of 135 RAMB36, all timing met. Saves (step 2) come after it. Section 4 describes the
+rev 4** (section 4, "Hardware results"). **Step 3 (the 32X) is done too: 32X games run on the
+same unit**, at 123 of 135 RAMB36 with all timing met. Saves (step 2) are next. Section 4 describes the
 shell and its build.
 
 To build the core and its SD card folder (`dist/s32x/`; `genesis` instead of `s32x` leaves the 32X out):
@@ -276,7 +276,15 @@ the chip and the FPGA driving the bus, which the controller's idle cycle provide
 
 ### Hardware results
 
-2027-01-01, one Game Bub rev 4, firmware v1.1.0. Bitstream from commit 60a1ef1 (Genesis only,
+**32X.** 2027-01-01, one Game Bub rev 4, firmware v1.1.0, the packaged full build (commit 9596fa8, SDRAM at
+CL3). Run and observed by the owner, who reported: "32x works great, sounds are correct, graphics look correct,
+speed seems accurate."
+
+The report is for the build as a whole. The games played, and the results of PR #5's separate steps (a Genesis
+game on this build, Reset, five cold starts, 30 minutes warm), were not listed. A game starts only after the
+ROM and SRAM checks pass. Not tested: saves (not built yet), the Dock, a second unit, and 50 Hz mode.
+
+**Genesis only.** 2027-01-01, one Game Bub rev 4, firmware v1.1.0. Bitstream from commit 60a1ef1 (Genesis only,
 SDRAM at CL3). Run and observed by the owner.
 
 | Test | Reported |
@@ -287,7 +295,7 @@ SDRAM at CL3). Run and observed by the owner.
 A game starts only after the ROM read-back check passes, so each start is also a pass of that check.
 
 Not reported or not tested: the dock, the "3 buttons" and other settings, a unit that has been running for hours, a second
-unit, 50 Hz mode, saves, and everything 32X. `padtest.md` was not reported; the test suite's controller
+unit, 50 Hz mode, and saves. `padtest.md` was not reported; the test suite's controller
 test covers more.
 
 The first try failed to list the core because its folder was not inside `cores/`. The firmware skips a core
@@ -315,7 +323,8 @@ Bub counterparts, following the MD core's shell (`chisel/src/megadrive/HandheldM
    SDRAM adapter. **Done**, and running on hardware ("Hardware results" above).
 2. Add saves (SRAM upper half) and check them across power cycles.
 3. Turn the 32X on (before step 2, by the owner's decision): fb_sram on the real SRAM, BIOS loading, the 32X
-   test set from the Pocket's `docs/game-matrix.md`. **Built; waiting for the first hardware test.** Compare against the Pocket on the same games.
+   test set from the Pocket's `docs/game-matrix.md`. **Done**, and running on hardware ("Hardware
+   results" above). Still to do: the game list, one by one. Compare against the Pocket on the same games.
 4. After longer use at CL3 on hardware, patch 0016: CL2 (and the matching 0008 line-read timing).
 
 ## 5. Open risks
@@ -323,8 +332,8 @@ Bub counterparts, following the MD core's shell (`chisel/src/megadrive/HandheldM
 - **SDRAM pins.** Timing is met with assumed trace delays. One unit works at CL3 ("Hardware results"),
   which shows that the clock phase is usable, not how much margin it has: other units and a warm one are
   not tested. If the read-back check fails on one, the phase in `gb_clocks.sv` is the first thing to change.
-- **SRAM pins.** Timing is met with an assumed 0.5 ns for the traces, and has not been tried on hardware. The
-  power-up check finds a dead or grossly late chip, not one that fails only under a game's traffic.
+- **SRAM pins.** Timing is met with an assumed 0.5 ns for the traces, and one unit works ("Hardware
+  results"), which doesn't show how much margin there is. The power-up check finds a dead or grossly late chip, not one that fails only under a game's traffic.
 - **Block RAM addresses from registers with asynchronous reset** (DRC REQP-1839 and 1840, the VDP's
   counters and FIFO): a console reset can disturb a VRAM or CRAM word. Games write both after a reset.
 - **Vivado accepts what Quartus did.** Use before declaration (`CACHE.sv`, `sdram.sv`, `VDP.sv`) and
