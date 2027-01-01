@@ -80,13 +80,15 @@ index fa17056..61ad343 100644
  				state <= IDLE;
  			end
 diff --git a/rtl/CART/cart.sv b/rtl/CART/cart.sv
-index 4aeb1a6..3f943e3 100644
+index 4aeb1a6..6735410 100644
 --- a/rtl/CART/cart.sv
 +++ b/rtl/CART/cart.sv
-@@ -103,30 +103,39 @@ module CART
+@@ -103,30 +103,41 @@ module CART
  	wire        EEPROM_RAM_WE;
  	wire  [7:0] EEPROM_RAM_Q;
  	reg         EEPROM_BANK;
++	//The cart has no A22, A23: the 32X's bank at 900000 reaches the EEPROM too. Maps 1xxx: 200000-2FFFFF only, ROM above
++	wire        EEPROM_SEL = VA[21] && !(eeprom_map[3] && VA[20]);
 +	//The 32X's bank selects the cart after the strobes have fallen: look at the edge of both together
 +	wire        EEPROM_LWR_N = LWR_N | CE0_N;
 +	wire        EEPROM_UWR_N = UWR_N | CE0_N;
@@ -102,7 +104,7 @@ index 4aeb1a6..3f943e3 100644
  			EEPROM_SCL <= 1;
  		end else if (eeprom_map) begin
 -			if (VA[23:21] == 3'b001 && !CE0_N && ((!LWR_N && old_LWR_N) || (!UWR_N && old_UWR_N))) begin
-+			if (VA[21] && ((!EEPROM_LWR_N && old_EEPROM_LWR_N) || (!EEPROM_UWR_N && old_EEPROM_UWR_N))) begin
++			if (EEPROM_SEL && ((!EEPROM_LWR_N && old_EEPROM_LWR_N) || (!EEPROM_UWR_N && old_EEPROM_UWR_N))) begin
  				if (!LWR_N && !UWR_N) EEPROM_BANK <= ~VDI[0];
  				case (eeprom_map)
  					4'b0001: if (!LWR_N) {EEPROM_SDAI,EEPROM_SCL} <= VDI[7:6];
@@ -118,7 +120,7 @@ index 4aeb1a6..3f943e3 100644
  		end
  	end
 -	wire EEPROM_EN = (|eeprom_map[2:0] && (EEPROM_BANK || !eeprom_map[3])) && VA[23:21] == 3'b001;
-+	wire EEPROM_EN = (|eeprom_map[2:0] && (EEPROM_BANK || !eeprom_map[3])) && VA[21] && !CE0_N;	//the cart has no A22, A23: the 32X's bank at 900000 reaches it too
++	wire EEPROM_EN = (|eeprom_map[2:0] && (EEPROM_BANK || !eeprom_map[3])) && EEPROM_SEL && !CE0_N;
  	wire [15:0] EEPROM_DO = {16{EEPROM_SDAO & EEPROM_SDAI}};
  	
  	wire [1:0] EEPROM_MODE = eeprom_map[2:0] <= 3'b010 ? 2'd0 : 2'd1;

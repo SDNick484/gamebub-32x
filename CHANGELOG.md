@@ -7,10 +7,10 @@
 - Cartridge saves, for games with battery-backed memory or a serial EEPROM: a 64 KB `.sav` file next to the game, in the
   format of MiSTer's S32X core. It is written when you leave the game or power off from the menu.
 
-### Fixed
+### Known limits
 
-- The EEPROM of the games with a 24C02 or 24C04 chip (NBA Jam, NBA Jam Tournament Edition, NFL Quarterback Club): reads
-  returned wrong data and could change it.
+- Three Genesis games with larger EEPROMs can't save: NFL Quarterback Club '96, College Slam, and Frank Thomas Big
+  Hurt Baseball.
 
 ## [0.2.0] - 2027-01-01
 

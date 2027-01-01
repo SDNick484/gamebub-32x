@@ -16,7 +16,7 @@ always @(posedge clk) begin if (ee_we) mem[ee_a] <= ee_d; ee_q <= mem[ee_a]; end
 CART cart (
 	.CLK(clk), .RST_N(rst_n), .VCLK(1'b0), .VA(va), .VDI(vdi), .VDO(vdo), .AS_N(ce0_n), .DTACK_N(),
 	.LWR_N(lwr_n), .UWR_N(uwr_n), .CE0_N(ce0_n), .CAS0_N(cas0_n), .CAS2_N(1'b1), .ASEL_N(1'b1), .TIME_N(1'b1),
-	.ROM_A(), .ROM_DI(16'hFFFF), .ROM_DO(), .ROM_RD(), .ROM_WRL(), .ROM_WRH(),
+	.ROM_A(), .ROM_DI(16'hBEEF), .ROM_DO(), .ROM_RD(), .ROM_WRL(), .ROM_WRH(),
 	.SRAM_A(), .SRAM_DI(8'hFF), .SRAM_DO(), .SRAM_RD(), .SRAM_WR(),
 	.rom_sz(24'h400000), .s32x(1'b1), .eeprom_map(map), .noram_quirk(1'b0), .realtec_map(1'b0), .sf_map(3'd0),
 	.EEPROM_A(ee_a), .EEPROM_D(ee_d), .EEPROM_WE(ee_we), .EEPROM_Q(ee_q)
@@ -27,9 +27,9 @@ int errors = 0, n_bytes = 0;
 
 // Bus cycles at 0x200000, or at 0x900000 as the 32X's bank 2 shows it to the cart: VA[23:22] stay the 68K's, and the
 // 68K's strobes come through before IF.sv selects the cart
-bit bank;
+bit bank, upper;                                            // upper: 1 MB higher
 task automatic bus(input bit w, u, l, input [15:0] d, output [15:0] q);
-	va <= bank ? 23'(24'hA00000 >> 1) : 23'(24'h200000 >> 1); vdi <= d; ce0_n <= bank; if (!w) cas0_n <= 0;
+	va <= (bank ? 23'(24'hA00000 >> 1) : 23'(24'h200000 >> 1)) | {3'b000, upper, 19'd0}; vdi <= d; ce0_n <= bank; if (!w) cas0_n <= 0;
 	if (bank && w) {uwr_n, lwr_n} <= {!u, !l};
 	repeat (5) @(posedge clk); ce0_n <= 0; if (w) {uwr_n, lwr_n} <= {!u, !l};
 	repeat (10) @(posedge clk); q = vdo; {uwr_n, lwr_n, cas0_n} <= '1; @(posedge clk); ce0_n <= 1;
@@ -92,6 +92,14 @@ task automatic run(input [3:0] m, input int sz, input bit through_bank);
 		a = $urandom_range(0, size - 1); n = $urandom_range(1, 6);
 		read(a, n, seq_t'($urandom_range(0, 1)));
 		if (!small_chip && (a + n) % size / 256 == a / 256) read((a + n) % size, 2, CURRENT);   // goes on where the last read ended
+	end
+	// The carts with a ROM over the EEPROM's address have it only in the first of the two megabytes: a 4 MB ROM goes on above
+	if (m[3]) begin
+		S(0, 0); upper = 1;
+		bus(0, 0, 0, 0, dummy); `CHECK(dummy == 16'hBEEF, "ROM at 0x300000 while the EEPROM is selected")
+		bus(1, 0, 1, 16'h0001, dummy); bus(1, 1, 0, 16'h0100, dummy);  `CHECK({cart.EEPROM_SCL, cart.EEPROM_SDAI} == 0, "no EEPROM write at 0x300000")
+		upper = 0; S(1, 0); S(1, 1);
+		bus(1, 1, 1, 16'h0001, dummy); bus(0, 0, 0, 0, dummy); `CHECK(dummy == 16'hBEEF, "ROM back at 0x200000")
 	end
 	foreach (mem[i]) if (mem[i] !== model[i]) stray++;
 	`CHECK(stray == 0, $sformatf("%0d bytes of the memory are wrong", stray))

@@ -81,6 +81,8 @@ correct. Most of the 32X library has not been tried yet, so reports are welcome:
 Known limits:
 
 - No save states. Cartridge saves are new, and not yet tested on many games.
+- Three Genesis games with larger save chips can't save: NFL Quarterback Club '96, College Slam, and Frank Thomas Big
+  Hurt Baseball.
 - NTSC (60 Hz) only. A Europe-only game can start in an untested 50 Hz mode: set the region to USA or Japan.
 - The Dock has not been tested.
 - No Sega CD, so no 32X CD games.
