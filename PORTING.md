@@ -1,8 +1,8 @@
 # Porting the 32X core to Game Bub (rev4)
 
-Status: **M1 (fit study) is done, and it fits. M2 step 1 (Genesis only) is built, with timing met, and
-waits for its first hardware test.** Nothing has run on hardware yet. The full 32X variant needs 123 of
-135 RAMB36 in the same shell. Section 4 describes the shell and its build.
+Status: **M1 (fit study) is done, and it fits. M2 step 1 (Genesis only) is done: it runs on a Game Bub
+rev 4** (section 4, "Hardware results"). The 32X has not run on hardware yet; that full variant needs 123
+of 135 RAMB36 in the same shell. Section 4 describes the shell and its build.
 
 To build the Genesis-only core and its SD card folder (`dist/`):
 
@@ -239,6 +239,26 @@ changes a little with every build. The constraints (`synth/gamebub.xdc`) are the
 data sheet's -6 figures plus the Saturn port's trace allowances; the rev 4 traces are not measured.
 `synth/exception_checks.tcl` fails the build when a constraint matches nothing.
 
+### Hardware results
+
+2027-01-01, one Game Bub rev 4, firmware v1.1.0. Bitstream from commit 60a1ef1 (Genesis only,
+SDRAM at CL3). Run and observed by the owner.
+
+| Test | Reported |
+|---|---|
+| 240p Test Suite | loads; the picture looks good, sound works, and the buttons work |
+| Follow-up request: the suite's controller, RGB, and 320 and 256-wide grid screens; Sonic 2 for 10 minutes with sound, then Reset; Ultimate Mortal Kombat 3 (4 MB) started five times | "everything works great", with no separate result for each item |
+
+A game starts only after the ROM read-back check passes, so each start is also a pass of that check.
+
+Not reported or not tested: the dock, the "3 buttons" and other settings, a unit that has been running for hours, a second
+unit, 50 Hz mode, saves, and everything 32X. `padtest.md` was not reported; the test suite's controller
+test covers more.
+
+The first try failed to list the core because its folder was not inside `cores/`. The firmware skips a core
+it can't read, or whose folder name doesn't match its id, without a message, and it mounts the card only at
+power-up.
+
 ### Replacing the Pocket glue
 
 The Pocket-only parts (`core_top.v`, agg23's loaders and I2S, the PLL) are not ported. Their Game
@@ -257,19 +277,19 @@ Bub counterparts, following the MD core's shell (`chisel/src/megadrive/HandheldM
 ### M2 steps
 
 1. Genesis only (`GENESIS_ONLY`): MMCM, HostV0 ROM load, VideoV0, AudioV0, InputExtendedV0,
-   SDRAM adapter. **Built.** Still to do: boot a Genesis game on hardware; confirm SDRAM at CL3 and video
-   timing.
+   SDRAM adapter. **Done**, and running on hardware ("Hardware results" above).
 2. Add saves (SRAM upper half) and check them across power cycles.
 3. Turn the 32X on: fb_sram on the real SRAM, BIOS loading, the 32X test set from the Pocket's
    `docs/game-matrix.md`. Compare against the Pocket on the same games.
-4. After hardware validation at CL3, patch 0016: CL2 (and the matching 0008 line-read timing).
+4. After longer use at CL3 on hardware, patch 0016: CL2 (and the matching 0008 line-read timing).
 
 ## 5. Open risks
 
 - **The full 32X variant is not routed in the shell.** Its block RAM is confirmed there (123), its timing
   only out of context (0.85 ns routed slack).
-- **SDRAM pins.** Timing is met with assumed trace delays, so only hardware can confirm them. If the
-  read-back check fails there, the clock phase in `gb_clocks.sv` is the first thing to change.
+- **SDRAM pins.** Timing is met with assumed trace delays. One unit works at CL3 ("Hardware results"),
+  which shows that the clock phase is usable, not how much margin it has: other units and a warm one are
+  not tested. If the read-back check fails on one, the phase in `gb_clocks.sv` is the first thing to change.
 - **SRAM pins.** Not constrained yet; nothing drives them in the Genesis-only build. `fb_sram`'s IOB
   registers and ODDR help.
 - **Block RAM addresses from registers with asynchronous reset** (DRC REQP-1839 and 1840, the VDP's
