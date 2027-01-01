@@ -286,7 +286,7 @@ speed seems accurate."
 | Reset from the menu, several times | works |
 | Genesis games on this build | still work |
 | 30 minutes of one 32X game, so that the unit is warm | not done yet; the longest runs so far are several minutes |
-| Five starts from power off | not reported yet |
+| Five starts from power off | no issues |
 
 A game starts only after the ROM and SRAM checks pass. Not tested: saves (not built yet), the Dock, a second
 unit, and 50 Hz mode.
