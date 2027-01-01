@@ -329,11 +329,13 @@ the chip and the FPGA driving the bus, which the controller's idle cycle provide
 | Saves in a 32X game (the game was not named) | "work as expected" |
 | NBA Jam, EEPROM (the version was not named) | the save worked |
 | Shining Force 2 (Genesis) | the save worked, "and persisted across restarts" |
+| The Reset test (save, Reset from the menu, the save is still there) | done, no problem reported |
+| Kolibri, a game without saves | "no issues" |
 | 30 minutes of play, so that the unit is warm | "everything played fine" |
 | A save made with MiSTer's S32X core | not tested yet |
 
-Not reported one by one: whether the restarts included a power-off from the menu, a save across Reset, no `.sav` after
-a game without saves, and a refused Mega Drive core save.
+Not reported: whether the restarts included a power-off from the menu, whether Kolibri left no `.sav`, and a refused
+Mega Drive core save.
 
 **32X.** 2027-01-01, one Game Bub rev 4, firmware v1.1.0, the packaged full build (commit 9596fa8, SDRAM at
 CL3). Run and observed by the owner, who reported: "32x works great, sounds are correct, graphics look correct,
