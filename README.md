@@ -63,8 +63,10 @@ A game that saves on its cartridge gets a file next to it with the same name and
 `Game.32x` and `Game.sav`. It is written when you leave the game or power off from the menu, and only if the game
 wrote to its save memory.
 
-- The file is 64 KB, the same as MiSTer's: copy a MiSTer save next to the game under the game's name. A file of
-  another size is refused with a message, and left as it is.
+- The file is 64 KB, the same as the one from MiSTer's S32X core: copy that save next to the game under the game's name.
+- Saves from Mega Drive cores (MiSTer's, or the Game Bub's) have the same name but another layout. This core
+  refuses them, and any file of another size, and leaves them as they are. If you also play a game in a Mega
+  Drive core, keep a second copy of it in another folder for this one.
 - Two games with the same name share one save, so don't keep `Game.md` and `Game.32x` in the same folder.
 - Don't cut the power while the Game Bub is leaving a game or powering off: the file is being written.
 - Keep copies of saves that matter to you.
@@ -91,6 +93,7 @@ Known limits:
 | "Cannot open file 32X ..." | A BIOS file is missing from the core's folder, or has another name |
 | Solid red | The game did not read back correctly from memory. Start it again |
 | Solid magenta | The memory for the 32X picture failed its check at power-up. Turn the power off and on |
+| "File Cart save wrong size", or "Core command 0301 failed" | The `.sav` file next to the game is from another core or damaged. Move it away to start without it |
 | Black for more than 2 seconds | Check the BIOS files against the table above, then try another game |
 
 If red or magenta comes back, please open an issue.
