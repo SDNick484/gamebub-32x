@@ -132,6 +132,22 @@ The framework top adds about 2,700 LUTs without the demo core.
 | SRAM pins out, for writes (against WE) | 2.807 | 3.858 |
 | SRAM pins in | 0.341 | 1.795 |
 
+### Both builds with cart saves (measured, routed)
+
+Commit c347714, the whole rev 4 top, all constraints met. `gb_save` takes 113 LUTs (64 of them are the EEPROM),
+67 registers, and no block RAM. Worst slack in ns:
+
+| | 32X: setup | hold | Genesis only: setup | hold |
+|---|---|---|---|---|
+| clk_sys, 53.693 MHz | 0.231 (inside the slave SH-2) | 0.020 | 1.410 | 0.028 |
+| clk_ram, 107.386 MHz | 0.341 | 0.028 | 0.877 | 0.140 |
+| SDRAM pins out (worst: data direction) | 0.553 | 1.522 | 0.205 | 1.522 |
+| SDRAM pins in | 0.877 | 0.939 | 0.877 | 0.939 |
+| SRAM pins out, for reads | 0.531 | 0.599 | | |
+| Size | 28,461 LUT, 123 of 135 RAMB36 | | 13,587 LUT, 117 of 135 | |
+
+The slowest path through the save logic has 1.19 ns left.
+
 ### Timing (measured, out of context)
 
 Worst slack in ns, all constraints met:
