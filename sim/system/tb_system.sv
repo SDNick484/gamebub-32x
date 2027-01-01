@@ -57,6 +57,7 @@ s32x_system dut (
 	.cart_sram_wr(cart_sram_wr), .cart_sram_q(cart_sram_q), .cart_sram_busy(cart_sram_busy),
 	.cart_eeprom_sel(cart_eeprom_sel), .cart_eeprom_a(cart_eeprom_a), .cart_eeprom_d(cart_eeprom_d),
 	.cart_eeprom_we(cart_eeprom_we), .cart_eeprom_q(cart_eeprom_q),
+	.save_a(15'd0), .save_rd(1'b0), .save_wr(1'b0), .save_d(16'd0), .save_q(), .save_busy(),
 	.joy_1(joy1), .joy_2(12'd0), .j3but(!pad6),
 	.region_sel(2'd0), .lpf_mode(2'd0), .fm_ym3438(1'b0), .hifi_pcm(1'b0), .sprite_high(1'b0),
 	.r(r), .g(g), .b(b), .ce_pix(ce_pix), .hblank(hblank), .vblank(vblank), .hs_n(hs_n), .vs_n(vs_n),

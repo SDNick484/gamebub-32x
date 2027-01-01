@@ -5,7 +5,7 @@
 //   0x00002000  write bit 0 = 1: console reset pulse
 //   0x00002004  settings, see SETTINGS below (readable, the firmware changes single fields)
 //   0x3xxxxxxx  cart ROM, up to 8 MB, written in address order from 0 after "file write start"
-//   0x4xxxxxxx  reserved for cart saves
+//   0x40000000  cart save, 64 KB, while its file is open (gb_save.sv)
 //   0x50000000  32X BIOS: master SH-2 (2 KB) at 0, slave (1 KB) at 0x800, 68K (256 bytes) at 0x1000
 //   0xF0000000  command buffer, 8 words (0xF1 and 0xF2 are the framework's own)
 // Accesses anywhere else complete, and read 0.
@@ -19,6 +19,12 @@
 //
 // BIOS files: the firmware checks that they exist and have the right size (metadata/files.json), and they go
 // straight into the console's BIOS memories, also while the ROM check is running.
+//
+// Save file: loaded like the others. "File read start" stops the console until the next "core run", because the
+// firmware doesn't halt it before a power-off, and the file must not change while it is read. When the game hasn't
+// written to its save memory it returns an error instead: the firmware (1.1.0) then doesn't open the
+// file, so a game without saves leaves none, and a good one is not rewritten. Never return size 0: the firmware would
+// cut the file to that. An error ends the firmware's saving, so the save must be the last file in files.json.
 module gb_host (
 	input             clk,
 	input             reset,
@@ -52,6 +58,17 @@ module gb_host (
 	output     [12:1] bios_wr_addr,
 	output     [15:0] bios_wr_data,
 
+	// gb_save's port
+	output reg        save_en,            // until save_done
+	output            save_we,
+	output     [15:2] save_a,
+	output     [31:0] save_d,
+	input      [31:0] save_q,
+	input             save_done,
+	output reg        save_open,          // pulse: a file is going to be loaded
+	input             save_dirty,         // the game has written to it
+	input             save_quiet,         // the console is stopped, and its last write is done
+
 	output            console_reset,
 	output            console_off,        // not running: no picture from the console
 	output reg        rom_bad,            // the ROM read back differs from what was sent
@@ -65,15 +82,18 @@ localparam [15:0]
 	CMD_SETUP_COMPLETE   = 16'h0102,
 	CMD_NOTIFY_FOCUS     = 16'h0200,
 	CMD_FILE_WRITE_START = 16'h0300,
-	CMD_FILE_WRITE_END   = 16'h0301;
+	CMD_FILE_WRITE_END   = 16'h0301,
+	CMD_FILE_READ_START  = 16'h0302,
+	CMD_FILE_READ_END    = 16'h0303;
 localparam [2:0] ST_INITIALIZE = 1, ST_SETUP = 2, ST_CORE_HALT = 3, ST_CORE_RUN = 4;
-localparam [31:0] ROM_FILE = 0, BIOS_FIRST = 1, BIOS_LAST = 3;   // files.json ids
+localparam [31:0] ROM_FILE = 0, BIOS_FIRST = 1, BIOS_LAST = 3, SAVE_FILE = 4;   // files.json ids
+localparam [31:0] SAVE_SIZE = 32'h1_0000;
 localparam RESET_BITS = 12;                     // reset pulse: 4096 clocks, 76 us
 
 ///////////////////////////////////////////////////
 // Memory port and ROM engine
 
-typedef enum logic [2:0] {IDLE, DONE, ROM_START, ROM_WAIT, ROM_END, CHECK_ADD, BIOS} state_t;
+typedef enum logic [3:0] {IDLE, DONE, ROM_START, ROM_WAIT, ROM_END, CHECK_ADD, BIOS, SAVE} state_t;
 state_t    state = IDLE;
 reg        high;                // second half of a 32-bit write
 reg        checking = 0;        // reading the ROM back
@@ -85,10 +105,12 @@ reg [31:0] sum_wr, sum_rd;
 reg        short_load;
 reg        load_start, load_end; // from the command block, one clock
 reg        bios_loading;         // a BIOS file is open
+reg        save_loading, save_reading;   // the save file is open
 
 reg [31:0] cmd_buf[8];
 initial for (int i = 0; i < 8; i++) cmd_buf[i] = 0;
-reg        status_wr;
+reg        result_wr;
+reg [31:0] result;
 reg  [2:0] status;
 
 assign mem_done = (state == DONE);
@@ -96,6 +118,7 @@ assign rom_addr = {1'b0, word, 1'b0};
 
 wire sel_rom  = (mem_address[31:28] == 4'h3);
 wire sel_bios = (mem_address[31:13] == 19'(32'h5000_0000 >> 13));
+wire sel_save = (mem_address[31:16] == 16'h4000);
 wire sel_cmd  = (mem_address[31:5] == 27'(32'hF000_0000 >> 5));
 wire sel_rst  = (mem_address == 32'h0000_2000);
 wire sel_set  = (mem_address == 32'h0000_2004);
@@ -103,6 +126,10 @@ wire in_order = (mem_address[27:0] == {5'd0, words, 1'b0} && !full);
 
 assign bios_wr_addr = {mem_address[12:2], high};
 assign bios_wr_data = high ? {mem_data_write[23:16], mem_data_write[31:24]} : {mem_data_write[7:0], mem_data_write[15:8]};
+
+assign save_we = mem_write;
+assign save_a  = mem_address[15:2];
+assign save_d  = mem_data_write;
 
 // Each word is rotated by its place in the line of 16, so that words that come back in each
 // other's place (a read one clock early or late) change the sum too.
@@ -116,7 +143,7 @@ reg [RESET_BITS-1:0] reset_cnt = '1;
 
 always @(posedge clk) begin
 	if (reset_cnt != 0) reset_cnt <= reset_cnt - 1'd1;
-	if (status_wr) cmd_buf[0] <= {29'd0, status};
+	if (result_wr) cmd_buf[0] <= result;
 
 	case (state)
 	IDLE: begin
@@ -136,6 +163,10 @@ always @(posedge clk) begin
 		else if (mem_enable) begin
 			state <= DONE;
 			mem_data_read <= sel_cmd ? cmd_buf[mem_address[4:2]] : sel_set ? settings : 32'd0;
+			if (sel_save && (mem_write ? save_loading : save_reading)) begin
+				save_en <= 1;
+				state <= SAVE;
+			end
 			if (mem_write) begin
 				if (sel_cmd) cmd_buf[mem_address[4:2]] <= mem_data_write;
 				if (sel_set) settings <= mem_data_write;
@@ -194,13 +225,18 @@ always @(posedge clk) begin
 			state <= DONE;
 		end
 	end
+	SAVE: if (save_done) begin
+		save_en <= 0;
+		mem_data_read <= save_q;
+		state <= DONE;
+	end
 	DONE: state <= IDLE;
 	default: state <= IDLE;
 	endcase
 
 	if (reset) begin
 		state <= IDLE;
-		{rom_loading, rom_wr, rom_rd, bios_wr, checking, rom_bad, short_load, full} <= '0;
+		{rom_loading, rom_wr, rom_rd, bios_wr, save_en, checking, rom_bad, short_load, full} <= '0;
 		{word, words} <= '0;
 		settings <= 0;
 		reset_cnt <= '1;
@@ -210,9 +246,10 @@ end
 ///////////////////////////////////////////////////
 // Commands
 
-typedef enum logic [1:0] {C_IDLE, C_WAIT, C_DONE, C_ERROR} cmd_state_t;
+typedef enum logic [2:0] {C_IDLE, C_WAIT, C_STOP, C_DONE, C_ERROR} cmd_state_t;
 cmd_state_t cmd_state = C_IDLE;
 reg setup_done = 0, running = 0;
+reg stopped = 0;                        // by "file read start", until the next run
 
 always_comb begin
 	if      (!sdram_ready) status = ST_INITIALIZE;
@@ -221,33 +258,47 @@ always_comb begin
 	else                   status = ST_CORE_RUN;
 end
 
-assign cmd_busy  = (cmd_state == C_WAIT);
+assign cmd_busy  = (cmd_state == C_WAIT) || (cmd_state == C_STOP);
 assign cmd_done  = (cmd_state == C_DONE) || (cmd_state == C_ERROR);
 assign cmd_error = (cmd_state == C_ERROR);
 
 wire [15:0] cmd = cmd_buf[0][15:0];
 wire        file_rom  = (cmd_buf[1] == ROM_FILE);
+wire        file_save = (cmd_buf[1] == SAVE_FILE);
 wire        file_bios = (cmd_buf[1] >= BIOS_FIRST && cmd_buf[1] <= BIOS_LAST);
 
 always @(posedge clk) begin
-	status_wr <= 0;
+	result_wr <= 0;
+	save_open <= 0;
 	case (cmd_state)
 	C_IDLE: if (cmd_request) begin
 		cmd_state <= C_DONE;
 		case (cmd)
-		CMD_GET_STATUS:     status_wr <= 1;
+		CMD_GET_STATUS:     begin result <= {29'd0, status}; result_wr <= 1; end
 		CMD_SETUP_COMPLETE: if (sdram_ready) setup_done <= 1; else cmd_state <= C_ERROR;
-		CMD_CORE_RUN:       if (setup_done)  running <= 1;    else cmd_state <= C_ERROR;
+		CMD_CORE_RUN:       if (setup_done)  {running, stopped, save_loading, save_reading} <= 4'b1000; else cmd_state <= C_ERROR;
 		CMD_CORE_HALT:      running <= 0;
 		CMD_NOTIFY_FOCUS:   ;             // the game goes on behind the menu
 		CMD_FILE_WRITE_START, CMD_FILE_WRITE_END:
 			if (file_bios && !running) bios_loading <= (cmd == CMD_FILE_WRITE_START);
+			else if (file_save && !running) begin
+				save_loading <= (cmd == CMD_FILE_WRITE_START);
+				save_open    <= (cmd == CMD_FILE_WRITE_START);
+			end
 			else if (!file_rom || !sdram_ready) cmd_state <= C_ERROR;
 			else begin
 				load_start <= (cmd == CMD_FILE_WRITE_START);
 				load_end   <= (cmd == CMD_FILE_WRITE_END) && rom_loading;
 				cmd_state  <= C_WAIT;
 			end
+		CMD_FILE_READ_START:
+			if (file_save) begin
+				{stopped, save_loading} <= 2'b10;
+				cmd_state <= C_STOP;
+			end
+			else cmd_state <= C_ERROR;
+		CMD_FILE_READ_END:
+			if (file_save) save_reading <= 0; else cmd_state <= C_ERROR;
 		default:            cmd_state <= C_ERROR;
 		endcase
 	end
@@ -255,16 +306,23 @@ always @(posedge clk) begin
 		{load_start, load_end} <= '0;
 		cmd_state <= C_DONE;
 	end
+	C_STOP: if (save_quiet) begin
+		save_reading <= save_dirty;
+		result       <= SAVE_SIZE;
+		result_wr    <= save_dirty;
+		cmd_state    <= save_dirty ? C_DONE : C_ERROR;
+	end
 	default: if (!cmd_request) cmd_state <= C_IDLE;
 	endcase
 
 	if (reset) begin
 		cmd_state <= C_IDLE;
-		{setup_done, running, load_start, load_end, bios_loading, status_wr} <= '0;
+		{setup_done, running, stopped, load_start, load_end, bios_loading} <= '0;
+		{save_loading, save_reading, save_open, result_wr} <= '0;
 	end
 end
 
-assign console_off   = !running | rom_loading | checking | load_end | rom_bad;
+assign console_off   = !running | stopped | rom_loading | checking | load_end | rom_bad;
 assign console_reset = console_off | (reset_cnt != 0);
 
 endmodule

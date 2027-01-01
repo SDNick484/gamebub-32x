@@ -6,8 +6,8 @@
 //
 // Game Bub port (from the Pocket's version): the SRAM pins are the framework's SramV0 signals, and
 // the cart save memory is not in block RAM here. Its two buses (cart SRAM with a busy handshake,
-// serial-EEPROM storage with a one-clock read) are ports, for the shell to place in SRAM words
-// 0x20000-0x3FFFF or SDRAM (PORTING.md). GENESIS_ONLY leaves the 32X out (Genesis bring-up).
+// serial-EEPROM storage with a one-clock read) are ports, and so is the SDRAM port that MiSTer uses for cart
+// SRAM: the shell's gb_save.sv sits between them. GENESIS_ONLY leaves the 32X out (Genesis bring-up).
 //
 // Clock domains: everything here runs on clk_sys (MCLK) except the SDRAM controller, which runs
 // on clk_ram (2x MCLK, same PLL) and samples its request inputs from the clk_sys domain, exactly
@@ -58,6 +58,14 @@ module s32x_system
 	output  [7:0] cart_eeprom_d,
 	output        cart_eeprom_we,
 	input   [7:0] cart_eeprom_q,
+	// sdram.sv port 2, for the cart save memory: 32K words at 0x1800000. An access is a rising edge of save_rd
+	// or save_wr; save_busy rises after it and falls when it is done. Reset does not touch it.
+	input  [15:1] save_a,
+	input         save_rd,
+	input         save_wr,
+	input  [15:0] save_d,
+	output [15:0] save_q,
+	output        save_busy,
 
 	// Controls (clk_sys domain). MiSTer format, active high:
 	// [0] right [1] left [2] down [3] up [4] A [5] B [6] C [7] start [8] mode [9] X [10] Y [11] Z
@@ -823,11 +831,11 @@ sdram sdram
 	.dout1(sdr_do[1]),
 	.busy1(sdr_busy[1]),
 
-	// Port 2 (cart SRAM on MiSTer) is unused: cart SRAM is on the cart_sram_* ports
-	.addr2(24'd0),
-	.rd2(1'b0),
-	.wr2(2'b00),
-	.din2(16'd0),
+	// Cart SRAM on MiSTer; here the shell's (gb_save.sv), which connects it to the cart_sram_* ports
+	.addr2({9'b110000000, save_a}),
+	.rd2(save_rd),
+	.wr2({2{save_wr}}),
+	.din2(save_d),
 	.dout2(sdr_do[2]),
 	.busy2(sdr_busy[2]),
 
@@ -842,5 +850,7 @@ sdram sdram
 
 assign rom_rd_data = {sdr_do[3][7:0], sdr_do[3][15:8]};
 assign rom_busy    = sdr_busy[3];
+assign save_q      = sdr_do[2];
+assign save_busy   = sdr_busy[2];
 
 endmodule
