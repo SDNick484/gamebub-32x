@@ -117,18 +117,18 @@ The framework top adds about 2,700 LUTs without the demo core.
 
 ### Full 32X build in the shell (measured, routed)
 
-`synth/build_bitstream.py s32x`, commit 4f8824e, the whole rev 4 top: 28,065 LUT (44%), 18,469 FF (15%),
+`synth/build_bitstream.py s32x`, commit 9596fa8, the whole rev 4 top: 28,098 LUT (44%), 18,470 FF (15%),
 112 RAMB36 + 22 RAMB18 (123 of 135), 32 DSP. Worst slack in ns, all constraints met:
 
 | Clock or pins | Setup | Hold |
 |---|---|---|
-| clk_sys, 53.693 MHz | 0.633 | 0.030 |
-| clk_ram, 107.386 MHz (with the memories' read pins) | 0.341 | 0.132 |
-| SPI, 168.75 MHz | 0.809 | 0.058 |
-| SDRAM pins out (worst: data direction) | 0.489 | 1.522 |
+| clk_sys, 53.693 MHz | 0.250 | 0.021 |
+| clk_ram, 107.386 MHz (with the memories' read pins) | 0.341 | 0.117 |
+| SPI, 168.75 MHz | 1.031 | 0.121 |
+| SDRAM pins out (worst: data direction) | 0.687 | 1.522 |
 | SDRAM pins in | 0.877 | 0.939 |
 | SRAM pins out, for reads | 0.531 | 0.599 |
-| SRAM pins out, for writes (against WE) | 2.194 | 3.858 |
+| SRAM pins out, for writes (against WE) | 2.807 | 3.858 |
 | SRAM pins in | 0.341 | 1.795 |
 
 ### Timing (measured, out of context)
