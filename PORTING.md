@@ -2,8 +2,8 @@
 
 Status: **M1 (fit study) is done, and it fits. M2 step 1 (Genesis only) is done: it runs on a Game Bub
 rev 4** (section 4, "Hardware results"). **Step 3 (the 32X) is done too: 32X games run on the
-same unit**, at 123 of 135 RAMB36 with all timing met. **Cart saves (step 2) are built and simulated, not
-yet tested on hardware.** Section 4 describes the shell and its build.
+same unit**, at 123 of 135 RAMB36 with all timing met. **Cart saves (step 2) work on it in
+the first tests**; some checks are still open. Section 4 describes the shell and its build.
 
 To build the core and its SD card folder (`dist/s32x/`; `genesis` instead of `s32x` leaves the 32X out):
 
@@ -321,6 +321,19 @@ the chip and the FPGA driving the bus, which the controller's idle cycle provide
 
 ### Hardware results
 
+**Cart saves.** 2027-01-01, one Game Bub rev 4. Request: the eight tests of PR #8, with the packaged full build
+(commit c347714). Run and observed by the owner.
+
+| Test | Reported |
+|---|---|
+| Saves in a 32X game (the game was not named) | "work as expected" |
+| NBA Jam, EEPROM (the version was not named) | the save worked |
+| 30 minutes of play, so that the unit is warm | "everything played fine" |
+| A save made with MiSTer's S32X core | not tested yet |
+
+Not reported one by one: a save across a power-off from the menu, a save across Reset, no `.sav` after a game without
+saves, a refused Mega Drive core save, and Genesis games on this build.
+
 **32X.** 2027-01-01, one Game Bub rev 4, firmware v1.1.0, the packaged full build (commit 9596fa8, SDRAM at
 CL3). Run and observed by the owner, who reported: "32x works great, sounds are correct, graphics look correct,
 speed seems accurate."
@@ -330,10 +343,10 @@ speed seems accurate."
 | Kolibri, Knuckles' Chaotix, Star Wars Arcade, and Powder Riot (homebrew) | played, and covered by the report above, with no separate result for each. Kolibri and Star Wars Arcade ran for several minutes each |
 | Reset from the menu, several times | works |
 | Genesis games on this build | still work |
-| 30 minutes of one 32X game, so that the unit is warm | not done yet; the longest runs so far are several minutes |
+| 30 minutes of one 32X game, so that the unit is warm | done later, with no problems: see "Cart saves" above |
 | Five starts from power off | no issues |
 
-A game starts only after the ROM and SRAM checks pass. Not tested: saves (not built yet), the Dock, a second
+A game starts only after the ROM and SRAM checks pass. Not tested: the Dock, a second
 unit, and 50 Hz mode.
 
 **Genesis only.** 2027-01-01, one Game Bub rev 4, firmware v1.1.0. Bitstream from commit 60a1ef1 (Genesis only,
@@ -373,7 +386,8 @@ Bub counterparts, following the MD core's shell (`chisel/src/megadrive/HandheldM
 
 1. Genesis only (`GENESIS_ONLY`): MMCM, HostV0 ROM load, VideoV0, AudioV0, InputExtendedV0,
    SDRAM adapter. **Done**, and running on hardware ("Hardware results" above).
-2. Cart saves, in the SDRAM: **built and simulated**. Next: the owner's test across exits and power cycles.
+2. Cart saves, in the SDRAM: **built, and working in the first hardware tests** ("Hardware results" above). Still
+   open: a save from MiSTer, and the checks listed there as not reported.
 3. Turn the 32X on (before step 2, by the owner's decision): fb_sram on the real SRAM, BIOS loading, the 32X
    test set from the Pocket's `docs/game-matrix.md`. **Done**, and running on hardware ("Hardware
    results" above). Still to do: the game list, one by one. Compare against the Pocket on the same games.
@@ -382,8 +396,8 @@ Bub counterparts, following the MD core's shell (`chisel/src/megadrive/HandheldM
 ## 5. Open risks
 
 - **SDRAM pins.** Timing is met with assumed trace delays. One unit works at CL3 ("Hardware results"),
-  which shows that the clock phase is usable, not how much margin it has: other units and a warm one are
-  not tested. If the read-back check fails on one, the phase in `gb_clocks.sv` is the first thing to change.
+  which shows that the clock phase is usable, not how much margin it has: it also ran for 30 minutes without problems, but
+  other units are not tested. If the read-back check fails on one, the phase in `gb_clocks.sv` is the first thing to change.
 - **SRAM pins.** Timing is met with an assumed 0.5 ns for the traces, and one unit works ("Hardware
   results"), which doesn't show how much margin there is. The power-up check finds a dead or grossly late chip, not one that fails only under a game's traffic.
 - **Block RAM addresses from registers with asynchronous reset** (DRC REQP-1839 and 1840, the VDP's
