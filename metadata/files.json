@@ -2,14 +2,41 @@
 	"files": [
 		{
 			"id": 0,
-			"label": "Genesis ROM",
-			"extensions": ["md", "gen", "bin"],
+			"label": "Genesis/32X ROM",
+			"extensions": ["32x", "md", "gen", "bin"],
 			"user_selected": true,
 			"optional": false,
 			"read_only": true,
 			"address": "0x30000000",
 			"max_size": "0x800000",
 			"max_transfer_speed": 5000
+		},
+		{
+			"id": 1,
+			"label": "32X 68000 BIOS",
+			"filename": "32X_G_BIOS.BIN",
+			"optional": false,
+			"read_only": true,
+			"address": "0x50001000",
+			"exact_size": "0x100"
+		},
+		{
+			"id": 2,
+			"label": "32X master BIOS",
+			"filename": "32X_M_BIOS.BIN",
+			"optional": false,
+			"read_only": true,
+			"address": "0x50000000",
+			"exact_size": "0x800"
+		},
+		{
+			"id": 3,
+			"label": "32X slave BIOS",
+			"filename": "32X_S_BIOS.BIN",
+			"optional": false,
+			"read_only": true,
+			"address": "0x50000800",
+			"exact_size": "0x400"
 		}
 	]
 }
