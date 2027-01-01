@@ -1,6 +1,6 @@
 # M2 step 2: cart saves (design)
 
-Status: **waiting for the owner's approval.** Issue #6. Nothing is built yet.
+Approved by the owner on 2027-01-01, including `exact_size` for the save file. Issue #6.
 
 ## Intent
 
