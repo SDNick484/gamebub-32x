@@ -4,7 +4,7 @@
 		"id": "SDNick484.Sega32X",
 		"name": "Sega 32X",
 		"author": "SDNick484",
-		"version": "0.2.0",
+		"version": "0.3.0",
 		"description": "Sega 32X and Genesis / Mega Drive. Needs the three 32X BIOS files in the core's folder. Cartridge saves are kept next to the game, as .sav files.",
 		"url": "https://github.com/SDNick484/gamebub-32x",
 		"license": "GPL-3.0"

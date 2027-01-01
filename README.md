@@ -75,7 +75,8 @@ wrote to its save memory.
 
 On one rev 4 with firmware 1.1.0: Kolibri, Knuckles' Chaotix, Star Wars Arcade, the homebrew
 [Powder Riot](https://github.com/ziadgit/powder-riot-32x), and several Genesis games. Picture and sound were
-correct. Most of the 32X library has not been tried yet, so reports are welcome: open an
+correct. Saves worked in a 32X game, NBA Jam, and Shining Force II. Loading a save from MiSTer, and refusing one from a
+Mega Drive core, have only been tested in simulation. Most of the 32X library has not been tried yet, so reports are welcome: open an
 [issue](https://github.com/SDNick484/gamebub-32x/issues) with the game, what you saw, and your firmware version.
 
 Known limits:

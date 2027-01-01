@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [0.3.0] - 2027-01-01
+
+First public release, for Game Bub rev 4 with firmware 1.1.0 or later. It has everything listed under 0.2.0, and
+cartridge saves.
+
 ### Added
 
 - Cartridge saves, for games with battery-backed memory or a serial EEPROM: a 64 KB `.sav` file next to the game, in the
@@ -11,10 +16,11 @@
 
 - Three Genesis games with larger EEPROMs can't save: NFL Quarterback Club '96, College Slam, and Frank Thomas Big
   Hurt Baseball.
+- NTSC only.
 
 ## [0.2.0] - 2027-01-01
 
-First release, for Game Bub rev 4 with firmware 1.1.0 or later.
+For Game Bub rev 4 with firmware 1.1.0 or later. Not published: 0.3.0 is the first public release.
 
 ### Added
 
